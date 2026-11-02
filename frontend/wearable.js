@@ -996,21 +996,29 @@ function escapeHtml(str) {
         }
         startProximityPolling();
         startLiveRefresh(wearableState.connectionType, wearableState.deviceType);
-        window.showSuccess?.(`✓ Successfully connected to ${deviceName}. Auto-refresh every 60s active.`);
+        const isCompanion = connType && connType.includes('Companion');
+        window.showSuccess?.(`✓ Connected to ${deviceName}. ${isCompanion ? '3s live step sync active.' : 'GATT sync every 60s active.'}`);
     }
 
+    // Tracks live packets received from companion this session
+    let _livePacketsReceived = 0;
+    let _liveSecondsAgoInterval = null;
+
     /**
-     * ── Live 60-Second Telemetry Refresh Engine ───────────────────────────
-     * Runs every 60 seconds after a device is connected.
-     * - Phone/Companion: polls /v1/telemetry/live for real accelerometer steps
-     * - Web BT GATT: re-reads battery + RSC cadence characteristics
-     * - System BT: polls backend live endpoint (same as companion)
+     * ── Live Telemetry Refresh Engine ───────────────────────────────────
+     * - Phone/Companion Bridge: polls every 3 seconds (companion sends every 3.5s)
+     * - Web BT GATT: re-reads battery + RSC cadence every 60 seconds
+     * - System BT: treated same as companion (3s polling)
      */
     function startLiveRefresh(connType, deviceType) {
         stopLiveRefresh();
+        const isGATT = connType && connType.includes('Web Bluetooth');
+        const pollMs = isGATT ? 60000 : 3000; // 3s for companion, 60s for GATT
         // Immediate first fetch
         fetchLiveTelemetry(connType);
-        _liveRefreshInterval = setInterval(() => fetchLiveTelemetry(connType), 60000);
+        _liveRefreshInterval = setInterval(() => fetchLiveTelemetry(connType), pollMs);
+        // Start seconds-ago live ticker (updates every 1s)
+        if (!isGATT) startLiveSecondsAgoTicker();
     }
 
     function stopLiveRefresh() {
@@ -1019,6 +1027,8 @@ function escapeHtml(str) {
 
     async function fetchLiveTelemetry(connType) {
         if (!wearableState.connected) { stopLiveRefresh(); return; }
+        // Also expose globally so inline HTML onclick can call it
+        window._fetchLiveTelemetry = fetchLiveTelemetry;
 
         const isGATT = connType && connType.includes('Web Bluetooth');
         const profile = getBiometricProfile();
@@ -1083,6 +1093,14 @@ function escapeHtml(str) {
                 // Only update fields that have real data (not null)
                 let updated = false;
 
+                // Sync device identity from live telemetry packet
+                if (data.device_name && !wearableState.deviceName) {
+                    wearableState.deviceName = data.device_name;
+                    wearableState.deviceType = data.device_type || 'phone';
+                    wearableState.connectionType = data.connection_type || 'Mobile Wi-Fi Companion Bridge';
+                    updated = true;
+                }
+
                 if (data.steps !== null && data.steps !== undefined) {
                     wearableState.steps = data.steps;
                     wearableState.distanceKm = computeDistanceKm(data.steps, profile.height);
@@ -1105,15 +1123,23 @@ function escapeHtml(str) {
                 if (data.diastolic !== null) { wearableState.diastolic = data.diastolic; updated = true; }
                 if (data.sleep_hours !== null) { wearableState.sleepHours = data.sleep_hours; updated = true; }
                 if (data.sleep_minutes !== null) { wearableState.sleepMinutes = data.sleep_minutes; updated = true; }
+                if (data.sleep_quality !== null && data.sleep_quality !== undefined) {
+                    wearableState.sleepQuality = data.sleep_quality;
+                    updated = true;
+                }
 
                 if (updated) {
+                    _livePacketsReceived++;
                     _lastRefreshAt = new Date();
                     wearableState.pairedAt = _lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                     updateLiveDisplays();
                     updateProximityDisplay();
                     evaluateBiometricRisk();
                     recordTodaySnapshot();
-                    console.info(`[Luminix] ↻ Telemetry refreshed — Steps: ${wearableState.steps}, Battery: ${wearableState.batteryLevel}%, Distance: ${wearableState.distanceKm} km`);
+                    // Update live packet counter badge
+                    const pktEl = document.getElementById('wearable-live-packet-count');
+                    if (pktEl) pktEl.textContent = `${_livePacketsReceived} pkts`;
+                    console.info(`[Luminix] ↻ Live sync #${_livePacketsReceived} — Steps: ${wearableState.steps}, Battery: ${wearableState.batteryLevel}%, Dist: ${wearableState.distanceKm} km`);
                 }
             } catch (err) {
                 console.warn('[Luminix] Live refresh error:', err.message);
@@ -1122,7 +1148,7 @@ function escapeHtml(str) {
     }
 
     /**
-     * Update UI elements in-place without full re-render (for 60s refresh)
+     * Update UI elements in-place without full re-render (for live refresh)
      */
     function updateLiveDisplays() {
         // Steps
@@ -1153,7 +1179,16 @@ function escapeHtml(str) {
         // Last updated timestamp
         const tsEl = document.getElementById('wearable-last-sync-ts');
         if (tsEl && _lastRefreshAt) {
-            tsEl.textContent = 'Updated ' + _lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            tsEl.textContent = 'Synced ' + _lastRefreshAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        // Live connection quality badge
+        const connBadge = document.getElementById('wearable-conn-quality');
+        if (connBadge) {
+            const isCompanion = wearableState.connectionType && wearableState.connectionType.includes('Companion');
+            connBadge.textContent = isCompanion ? '3s LIVE' : '60s SYNC';
+            connBadge.className = isCompanion
+                ? 'wearable-live-badge text-[9px] text-emerald-400'
+                : 'px-2 py-0.5 rounded bg-amber-950/40 border border-amber-500/50 font-mono text-[9px] font-bold text-amber-400';
         }
         // Visual flash highlight on live metric cards
         document.querySelectorAll('.wearable-steps-live, .wearable-dist-live, .wearable-batt-live').forEach(el => {
@@ -1162,19 +1197,43 @@ function escapeHtml(str) {
                 card.classList.remove('telemetry-live-flash');
                 void card.offsetWidth;
                 card.classList.add('telemetry-live-flash');
-                setTimeout(() => card.classList.remove('telemetry-live-flash'), 1200);
+                setTimeout(() => card.classList.remove('telemetry-live-flash'), 700);
             }
         });
-        // Countdown to next refresh
-        startRefreshCountdown();
+    }
+
+    /**
+     * Live seconds-ago ticker for companion bridge (updates every 1 second)
+     */
+    function startLiveSecondsAgoTicker() {
+        if (_liveSecondsAgoInterval) clearInterval(_liveSecondsAgoInterval);
+        _liveSecondsAgoInterval = setInterval(() => {
+            const el = document.getElementById('wearable-last-sync-ago');
+            if (!el || !_lastRefreshAt) return;
+            const secs = Math.round((Date.now() - _lastRefreshAt.getTime()) / 1000);
+            if (secs < 5) {
+                el.textContent = 'just now';
+                el.className = 'font-mono text-[9px] text-emerald-400 font-bold';
+            } else if (secs < 15) {
+                el.textContent = `${secs}s ago`;
+                el.className = 'font-mono text-[9px] text-emerald-400';
+            } else if (secs < 30) {
+                el.textContent = `${secs}s ago`;
+                el.className = 'font-mono text-[9px] text-amber-400';
+            } else {
+                el.textContent = `${secs}s ago ⚠️`;
+                el.className = 'font-mono text-[9px] text-red-400 animate-pulse';
+            }
+        }, 1000);
     }
 
     let _countdownInterval = null;
+    // Legacy countdown — kept for GATT/non-companion; companion uses startLiveSecondsAgoTicker instead
     function startRefreshCountdown() {
         if (_countdownInterval) clearInterval(_countdownInterval);
-        let secondsLeft = 60;
         const cdEl = document.getElementById('wearable-refresh-countdown');
         if (!cdEl) return;
+        let secondsLeft = 60;
         cdEl.textContent = '60s';
         _countdownInterval = setInterval(() => {
             secondsLeft--;
@@ -1187,7 +1246,7 @@ function escapeHtml(str) {
     /**
      * ── 1. Real Hardware Bluetooth Discovery & Live Airwave Pairing ───────────
      */
-    let _detectedHostIp = "10.36.98.140";
+    let _detectedHostIp = null;
     let _bluetoothPoweredOn = null;
 
     // Purge any legacy mock devices and old modals immediately
@@ -1204,6 +1263,9 @@ function escapeHtml(str) {
             const res = await fetch('/v1/bluetooth/state');
             if (res.ok) {
                 const data = await res.json();
+                if (data.host_ip) {
+                    _detectedHostIp = data.host_ip;
+                }
                 if (data.powered_on === true) {
                     _bluetoothPoweredOn = true;
                     updateBluetoothUIIndicators(true);
@@ -1688,7 +1750,7 @@ function escapeHtml(str) {
     /**
      * ── 3. Real Mobile Phone Companion Sync & Polling ───────────────────────────
      */
-    window.openPhoneCompanionModal = function() {
+    window.openPhoneCompanionModal = async function() {
         let modal = document.getElementById('phone-companion-modal');
         if (!modal) {
             modal = document.createElement('div');
@@ -1697,14 +1759,27 @@ function escapeHtml(str) {
             document.body.appendChild(modal);
         }
 
-        const localIp = _detectedHostIp || window.location.hostname || "10.36.98.140";
+        // Fetch fresh host IP if not yet loaded
+        if (!_detectedHostIp) {
+            try {
+                const res = await fetch('/v1/bluetooth/state');
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.host_ip) _detectedHostIp = data.host_ip;
+                }
+            } catch (_) {}
+        }
+
+        const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const localIp = _detectedHostIp || (!isLocalHost ? window.location.hostname : '127.0.0.1');
         const companionPort = window.location.port || "8000";
         const wifiUrl = `http://${localIp}:${companionPort}/companion`;
         const localUrl = `${window.location.origin}/companion`;
+        const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=2&data=${encodeURIComponent(wifiUrl)}`;
 
         modal.innerHTML = `
             <div class="search-modal-backdrop" onclick="window.closePhoneCompanionModal()"></div>
-            <div class="search-modal-box max-w-[520px]" onclick="event.stopPropagation()">
+            <div class="search-modal-box max-w-[540px]" onclick="event.stopPropagation()">
                 <div class="flex items-center justify-between p-4 border-b border-[var(--border-subtle)]">
                     <div class="flex items-center gap-2">
                         <span class="device-radar-pulse"></span>
@@ -1715,26 +1790,35 @@ function escapeHtml(str) {
 
                 <div class="p-4 space-y-4">
                     <p class="text-xs text-[var(--bone-dim)] leading-relaxed">
-                        Open this link on your <strong>iPhone</strong> or <strong>Android phone</strong> (connected to the same Wi-Fi network). It activates your phone’s real motion accelerometer to count live physical steps and stream them directly to Luminix!
+                        Scan with your <strong>iPhone</strong> or <strong>Android camera</strong> to open the live companion page (must be on the same Wi-Fi). It activates your phone's motion accelerometer to stream live physical steps directly to Luminix!
                     </p>
 
-                    <!-- URL Box -->
-                    <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.03)] border border-[var(--border-subtle)]">
-                        <div class="font-mono text-[10px] text-[var(--vermilion)] uppercase font-bold mb-1">
-                            PHONE COMPANION ACCESS LINK:
+                    <!-- QR Code & Link Card -->
+                    <div class="p-3.5 rounded-xl bg-[rgba(255,255,255,0.03)] border border-[var(--border-subtle)] flex flex-col sm:flex-row items-center gap-4">
+                        <div class="bg-white p-2 rounded-lg shrink-0 shadow-lg border border-slate-200">
+                            <img src="${qrUrl}" alt="Scan QR code with mobile camera" width="130" height="130" class="block rounded" />
                         </div>
-                        <div class="flex items-center justify-between gap-2">
-                            <input type="text" readonly value="${wifiUrl}" id="companion-url-input" class="form-input-editorial text-xs font-mono py-1.5 px-2.5 flex-1 select-all" />
-                            <button type="button" onclick="window.copyCompanionUrl()" class="btn-editorial-primary text-xs py-1.5 px-3">
-                                COPY URL
-                            </button>
+                        <div class="flex-1 w-full text-left space-y-2">
+                            <div class="font-mono text-[10px] text-[var(--vermilion)] uppercase font-bold tracking-wider">
+                                📷 1-SECOND CAMERA SCAN
+                            </div>
+                            <p class="font-mono text-[10.5px] text-[var(--bone-dim)] leading-normal">
+                                Open Camera on phone &rarr; tap the pop-up link. No app install needed.
+                            </p>
+                            <div class="flex items-center gap-1.5 pt-1">
+                                <input type="text" readonly value="${wifiUrl}" id="companion-url-input" class="form-input-editorial text-xs font-mono py-1.5 px-2.5 flex-1 select-all" />
+                                <button type="button" onclick="window.copyCompanionUrl()" class="btn-editorial-primary text-xs py-1.5 px-3">
+                                    COPY
+                                </button>
+                            </div>
                         </div>
-                        <div class="flex items-center justify-between mt-2 pt-2 border-t border-[rgba(255,255,255,0.06)]">
-                            <span class="font-mono text-[10px] text-[var(--text-dim)]">Testing locally on this computer?</span>
-                            <a href="${localUrl}" target="_blank" class="font-mono text-xs text-emerald-400 hover:underline">
-                                Open Companion Tab &rarr;
-                            </a>
-                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between px-1">
+                        <span class="font-mono text-[10px] text-[var(--text-dim)]">Testing locally on this computer?</span>
+                        <a href="${localUrl}" target="_blank" class="font-mono text-xs text-emerald-400 hover:underline">
+                            Open Companion Tab &rarr;
+                        </a>
                     </div>
 
                     <!-- Direct Step Input on Desktop -->
@@ -1917,6 +2001,8 @@ function escapeHtml(str) {
         stopProximityPolling();
         stopLiveRefresh();
         if (_countdownInterval) clearInterval(_countdownInterval);
+        if (_liveSecondsAgoInterval) { clearInterval(_liveSecondsAgoInterval); _liveSecondsAgoInterval = null; }
+        _livePacketsReceived = 0;
         _isRingActive = false;
         _gattBattChar = null;
         _gattAlertChar = null;
@@ -1924,6 +2010,7 @@ function escapeHtml(str) {
         renderCurrentView();
         window.showToast?.('Device unlinked. Zero active telemetry.', 'info', 3000);
     };
+
 
     function showPairingPhoneNotification(name) {
         const toast = document.createElement('div');
@@ -2850,17 +2937,23 @@ function escapeHtml(str) {
                                     </span>
                                 </div>
                                 ${isConnected ? `
-                                <div class="flex items-center gap-2 mt-1.5">
-                                    <span class="font-mono text-[9px] text-emerald-400 flex items-center gap-1">
+                                <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+                                    <span class="font-mono text-[9px] text-emerald-400 flex items-center gap-1.5">
                                         <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                         <span id="wearable-last-sync-ts">Synced at ${wearableState.pairedAt}</span>
                                     </span>
                                     <span class="font-mono text-[9px] text-[var(--text-dim)]">•</span>
-                                    <span class="font-mono text-[9px] text-[var(--text-dim)]">Next refresh: <span id="wearable-refresh-countdown" class="text-gold font-bold">60s</span></span>
-                                    <button type="button" onclick="fetchLiveTelemetry(wearableState.connectionType)" 
+                                    <span id="wearable-last-sync-ago" class="font-mono text-[9px] text-emerald-400 font-bold">--</span>
+                                    <span class="font-mono text-[9px] text-[var(--text-dim)]">•</span>
+                                    <span id="wearable-conn-quality" class="${wearableState.connectionType && wearableState.connectionType.includes('Companion') ? 'wearable-live-badge text-[9px]' : 'px-2 py-0.5 rounded bg-amber-950/40 border border-amber-500/50 font-mono text-[9px] font-bold text-amber-400'}">
+                                        ${wearableState.connectionType && wearableState.connectionType.includes('Companion') ? '3s LIVE' : '60s SYNC'}
+                                    </span>
+                                    <span class="font-mono text-[9px] text-[var(--text-dim)]">•</span>
+                                    <span class="font-mono text-[9px] text-[var(--bone-dim)]">📡 <span id="wearable-live-packet-count">0 pkts</span></span>
+                                    <button type="button" onclick="window._fetchLiveTelemetry && window._fetchLiveTelemetry(wearableState.connectionType)"
                                         class="font-mono text-[9px] text-[var(--vermilion)] border border-[rgba(224,35,28,0.3)] rounded px-1.5 py-0.5 hover:bg-[rgba(224,35,28,0.08)] transition-all"
-                                        title="Refresh telemetry now">
-                                        ↻ REFRESH NOW
+                                        title="Force refresh telemetry now">
+                                        ↻ NOW
                                     </button>
                                 </div>` : `
                                 <div id="chamber-bt-status-subtext" class="font-mono text-[11px] ${_bluetoothPoweredOn === false ? 'text-red-400 font-bold animate-pulse' : 'text-emerald-400/90'} mt-0.5">

@@ -973,6 +973,7 @@ class TelemetryPayload(BaseModel):
     sleep_score: Optional[int] = None
     sleep_hours: Optional[int] = None
     sleep_minutes: Optional[int] = None
+    sleep_quality: Optional[str] = None  # "BEST", "GOOD", "NOT WELL"
     motion_magnitude: Optional[float] = 0.0
     timestamp: Optional[float] = None
 
@@ -1033,11 +1034,14 @@ def sync_telemetry(payload: TelemetryPayload) -> Dict[str, Any]:
         "sleep_score": payload.sleep_score,
         "sleep_hours": payload.sleep_hours,
         "sleep_minutes": payload.sleep_minutes,
+        "sleep_quality": payload.sleep_quality,
         "motion_magnitude": payload.motion_magnitude,
         "last_sync": time.time(),
         "raw_packets_received": _live_telemetry.get("raw_packets_received", 0) + 1
     })
-    return {"status": "ok", "synced": True, "packets": _live_telemetry["raw_packets_received"]}
+    packets = _live_telemetry["raw_packets_received"]
+    return {"status": "ok", "synced": True, "packets": packets}
+
 
 @app.get("/v1/telemetry/live")
 def get_live_telemetry() -> Dict[str, Any]:
@@ -1099,7 +1103,10 @@ def get_local_ip() -> str:
         s.close()
         return ip
     except Exception:
-        return "10.36.98.140"
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except Exception:
+            return "127.0.0.1"
 
 @app.post("/v1/bluetooth/force-pair-request")
 def force_pair_request() -> Dict[str, Any]:
@@ -1168,7 +1175,7 @@ def get_bluetooth_hardware_state() -> Dict[str, Any]:
             state_str = "Powered On"
     except Exception as e:
         print(f"[Bluetooth State Error]: {e}")
-    return {"status": "ok", "powered_on": is_on, "state": state_str}
+    return {"status": "ok", "powered_on": is_on, "state": state_str, "host_ip": get_local_ip()}
 
 @app.get("/v1/bluetooth/scan")
 async def scan_bluetooth_devices() -> Dict[str, Any]:

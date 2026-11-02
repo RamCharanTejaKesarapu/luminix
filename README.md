@@ -207,9 +207,10 @@ cp .env.example .env
 
 ### 5. Launch the Server
 ```bash
-uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in Google Chrome, Edge, or Safari.
+Open **[http://localhost:8000](http://localhost:8000)** on your computer.
+To connect your **mobile phone / smart device**, scan the QR code in the **Wearable Hub** or open `http://<YOUR-LAN-IP>:8000/companion` on your phone browser.
 
 > **Note on Camera Access:** Modern web browsers require either `http://localhost`, `http://127.0.0.1`, or a secure `https://` origin to enable webcam permissions for MediaPipe.
 
