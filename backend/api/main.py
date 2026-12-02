@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -37,6 +38,8 @@ from database.firebase_admin_service import (  # noqa: E402
 )
 from api.auth_routes import get_current_user, get_optional_user, router as auth_router  # noqa: E402
 from api.health_routes import router as health_router  # noqa: E402
+from api.automation_routes import router as automation_router  # noqa: E402
+from automation.scheduler import get_scheduler  # noqa: E402
 from auth.firewall import SecurityFirewallMiddleware, firewall  # noqa: E402
 from auth.oauth import google_configured, github_configured  # noqa: E402
 from gym_module.exercises import GYM_PLANS, generate_daily_workout, get_gym_plan  # noqa: E402
@@ -133,7 +136,23 @@ class PoseAnalysisRequest(BaseModel):
     video_path: Optional[str] = None
 
 
-app = FastAPI(title="Luminix", description="Advanced Health Intelligence Platform & Security Firewall", version="2.0.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    scheduler = get_scheduler()
+    if not (os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")):
+        await scheduler.start(temp_dir=OUTPUT)
+    try:
+        yield
+    finally:
+        await scheduler.stop()
+
+
+app = FastAPI(
+    title="Luminix",
+    description="Advanced Health Intelligence Platform & Security Firewall",
+    version="2.0.0",
+    lifespan=lifespan,
+)
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:8000",
@@ -181,6 +200,7 @@ if IMAGES_DIR.exists():
     app.mount("/images", StaticFiles(directory=str(IMAGES_DIR)), name="images")
 app.include_router(auth_router)
 app.include_router(health_router)
+app.include_router(automation_router)
 
 
 @app.api_route("/", methods=["GET", "HEAD"])

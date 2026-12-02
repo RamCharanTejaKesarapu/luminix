@@ -133,7 +133,12 @@ ENDPOINT_RATE_LIMIT_RULES: List[Tuple[str, int, float, str, str]] = [
     ("/v1/progress/log", 30, 60.0, "progress_log", "Workout progress submission"),
     ("/download/video", 20, 60.0, "download_video", "Video file download"),
 
-    # 5. Health & Diagnostic Probe
+    # 5. Health & Diagnostic Probe & Automation Ecosystem
+    ("/api/v1/automation/sync", 30, 60.0, "automation_sync", "Automated health provider synchronization"),
+    ("/api/v1/automation/reports/generate", 15, 60.0, "automation_report_gen", "Automated health report generation"),
+    ("/api/v1/automation/insights/evaluate", 15, 60.0, "automation_insights_eval", "Luna AI insight evaluation"),
+    ("/api/v1/automation/admin", 30, 60.0, "automation_admin", "Automation Control Center admin operations"),
+    ("/api/v1/automation", 60, 60.0, "automation_api", "Luminix Automation API"),
     ("/health", 120, 60.0, "health_check", "Firewall and service health ping"),
 
     # 6. Public Pages & Static Assets

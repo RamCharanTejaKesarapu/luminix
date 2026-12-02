@@ -141,6 +141,66 @@ class HealthKitAdapter {
       });
     });
   }
+
+  async getRestingHeartRateSamples(startDate, limit = 14) {
+    if (!this.AppleHealthKit || !this.AppleHealthKit.getRestingHeartRateSamples) return [];
+    return new Promise((resolve) => {
+      const options = {
+        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 14 * 86400000).toISOString(),
+        limit,
+        ascending: false,
+      };
+      this.AppleHealthKit.getRestingHeartRateSamples(options, (err, results) => {
+        if (err || !results) return resolve([]);
+        resolve(results);
+      });
+    });
+  }
+
+  async getHrvSamples(startDate, limit = 20) {
+    if (!this.AppleHealthKit || !this.AppleHealthKit.getHeartRateVariabilitySamples) return [];
+    return new Promise((resolve) => {
+      const options = {
+        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 14 * 86400000).toISOString(),
+        limit,
+        ascending: false,
+      };
+      this.AppleHealthKit.getHeartRateVariabilitySamples(options, (err, results) => {
+        if (err || !results) return resolve([]);
+        resolve(results);
+      });
+    });
+  }
+
+  async getSleepSamples(startDate, limit = 30) {
+    if (!this.AppleHealthKit || !this.AppleHealthKit.getSleepSamples) return [];
+    return new Promise((resolve) => {
+      const options = {
+        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString(),
+        limit,
+        ascending: false,
+      };
+      this.AppleHealthKit.getSleepSamples(options, (err, results) => {
+        if (err || !results) return resolve([]);
+        resolve(results);
+      });
+    });
+  }
+
+  async getWorkouts(startDate, limit = 20) {
+    if (!this.AppleHealthKit || !this.AppleHealthKit.getSamples) return [];
+    return new Promise((resolve) => {
+      const options = {
+        type: 'Workout',
+        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString(),
+        limit,
+      };
+      this.AppleHealthKit.getSamples(options, (err, results) => {
+        if (err || !results) return resolve([]);
+        resolve(results);
+      });
+    });
+  }
 }
 
 export default new HealthKitAdapter();

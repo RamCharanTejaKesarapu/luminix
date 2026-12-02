@@ -47,8 +47,9 @@ export default function App() {
   });
 
   useEffect(() => {
-    // 1. Initialize Auth
+    // 1. Initialize Auth & Automatic Sync (app open + foreground return + periodic)
     AuthManager.initialize();
+    SyncManager.initializeAutoSync(15);
 
     // 2. Setup sync progress listener
     SyncManager.setProgressListener(({ stage, message, percent }) => {
@@ -84,7 +85,7 @@ export default function App() {
 
     return () => {
       unsubscribeWs();
-      SyncManager.stopBackgroundSync();
+      SyncManager.teardownAutoSync();
     };
   }, []);
 

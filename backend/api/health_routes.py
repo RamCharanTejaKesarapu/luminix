@@ -298,9 +298,15 @@ def sync_health_records(
     Architectural Pipeline: FETCH → Sync → Validate → Risk Engine → Return updated risk
     """
     user_id = _resolve_authorized_user_id(payload.userId, current_user)
-    saved = 0
+    try:
+        from automation.sync_engine import process_sync_batch
+        from automation.intelligence import evaluate_luna_insights
+    except ImportError:
+        from backend.automation.sync_engine import process_sync_batch
+        from backend.automation.intelligence import evaluate_luna_insights
+
+    sample_dicts = []
     if payload.samples:
-        sample_dicts = []
         for s in payload.samples:
             d = s.model_dump()
             if not d.get("userId"):
@@ -308,7 +314,19 @@ def sync_health_records(
             if not d.get("timestamp"):
                 d["timestamp"] = datetime.now(timezone.utc).isoformat()
             sample_dicts.append(d)
-        saved = save_health_samples(sample_dicts, user_id=user_id)
+
+    sync_res = process_sync_batch(
+        user_id=user_id,
+        provider=(payload.source or "healthkit").lower().strip(),
+        samples=sample_dicts,
+        cursor_token=payload.lastSyncTimestamp,
+    )
+    saved = sync_res.get("inserted", 0)
+    if saved > 0 or sync_res.get("updated", 0) > 0:
+        try:
+            evaluate_luna_insights(user_id=user_id, use_ai=False)
+        except Exception:
+            pass
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -341,8 +359,12 @@ def sync_health_records(
         "success": True,
         "synced": True,
         "inserted": saved,
+        "updated": sync_res.get("updated", 0),
+        "deduplicated": sync_res.get("deduplicated", 0),
+        "rejected": sync_res.get("rejected", []),
         "saved_count": saved,
-        "next_sync_cursor": now_iso,
+        "next_sync_cursor": sync_res.get("cursor_token") or now_iso,
+        "aggregates": sync_res.get("aggregates"),
         "source": payload.source,
         "user_id": user_id,
         "risk_evaluation": risk_evaluation,
@@ -506,21 +528,31 @@ def get_health_summary(
     """Returns aggregated day summary for activity, sleep, and cardiovascular metrics."""
     effective_user_id = _resolve_authorized_user_id(user_id, current_user)
     latest = get_latest_health_samples(user_id=effective_user_id)
+    try:
+        from automation.intelligence import get_or_create_settings
+    except ImportError:
+        from backend.automation.intelligence import get_or_create_settings
+    user_goals = get_or_create_settings(effective_user_id)["goals"]
 
     steps = latest.get("steps", {}).get("value")
     dist = latest.get("distance", {}).get("value")
     cals = latest.get("active_calories", {}).get("value")
     hr = latest.get("heart_rate", {}).get("value")
     hrv = latest.get("hrv", {}).get("value")
-    sleep = latest.get("sleep_duration", {}).get("value")
+    sleep_row = latest.get("sleep_duration", {})
+    sleep = sleep_row.get("value")
+    if sleep is not None and (sleep_row.get("unit") or "").lower() == "min":
+        sleep_hours = round(float(sleep) / 60.0, 2)
+    else:
+        sleep_hours = sleep
     bp = latest.get("blood_pressure")
 
     return {
         "user_id": effective_user_id,
         "activity": {
             "steps": int(steps) if steps is not None else None,
-            "step_goal": 10000,
-            "distance_km": float(dist) if dist is not None else None,
+            "step_goal": user_goals["step_goal"],
+            "distance_km": round(float(dist) / 1000.0, 3) if dist is not None and (latest.get("distance", {}).get("unit") or "").lower() == "m" else (float(dist) if dist is not None else None),
             "calories_burned": float(cals) if cals is not None else None,
         },
         "cardiovascular": {
@@ -529,8 +561,8 @@ def get_health_summary(
             "has_bp": (bp is not None and bp.get("systolic") is not None),
         },
         "sleep": {
-            "duration_hours": sleep,
-            "quality_rating": ("GOOD" if sleep >= 7.0 else "FAIR") if sleep is not None else None,
+            "duration_hours": sleep_hours,
+            "quality_rating": ("GOOD" if sleep_hours >= user_goals["sleep_goal_hours"] * 0.875 else "FAIR") if sleep_hours is not None else None,
         },
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }

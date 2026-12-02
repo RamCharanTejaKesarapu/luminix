@@ -43,6 +43,7 @@ class User(Base):
     bio = Column(String(512), nullable=True)
     profile_data = Column(JSON, nullable=True)  # health goals, preferences, OAuth metadata
     token_version = Column(Integer, default=1)  # Incremented on password reset or session revocation
+    role = Column(String(32), default="user")  # 'user' or 'admin' for RBAC
 
 
 class PasswordResetToken(Base):
@@ -98,7 +99,157 @@ class HealthSample(Base):
     source = Column(String(64), default="healthkit", index=True)  # healthkit, health_connect, direct_bp_device, ble_sensor
     device_id = Column(String(128), nullable=True)
     quality = Column(String(32), default="device_measured")
+    external_id = Column(String(255), nullable=True, index=True)
+    is_deleted = Column(Integer, default=0, index=True)
+    updated_at = Column(DateTime(timezone=True), nullable=True)
+    metadata_json = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class HealthSyncCursor(Base):
+    """Incremental synchronization cursor, retry state, and provider health per user/provider/metric."""
+
+    __tablename__ = "health_sync_cursors"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    metric_type = Column(String(64), nullable=False, default="all", index=True)
+    cursor_token = Column(String(512), nullable=True)
+    last_sync_at = Column(DateTime(timezone=True), nullable=True)
+    last_attempt_at = Column(DateTime(timezone=True), nullable=True)
+    last_status = Column(String(32), default="idle", index=True)  # idle, syncing, ok, retrying, action_required, dead_letter
+    consecutive_failures = Column(Integer, default=0)
+    next_retry_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    last_error_category = Column(String(64), nullable=True)
+    last_error_message = Column(Text, nullable=True)
+    permission_status = Column(String(32), default="unknown")  # granted, revoked, partial, unknown, credentials_required
+    token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthAggregate(Base):
+    """Reconciled daily, weekly, and monthly health aggregates (missing values stay NULL, never zero)."""
+
+    __tablename__ = "health_aggregates"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    period_type = Column(String(16), nullable=False, index=True)  # daily, weekly, monthly
+    period_key = Column(String(32), nullable=False, index=True)  # YYYY-MM-DD, YYYY-Www, YYYY-MM
+    timezone_name = Column(String(64), default="UTC")
+    steps = Column(Integer, nullable=True)
+    distance_m = Column(Float, nullable=True)
+    active_calories = Column(Float, nullable=True)
+    total_calories = Column(Float, nullable=True)
+    avg_heart_rate = Column(Float, nullable=True)
+    resting_heart_rate = Column(Float, nullable=True)
+    hrv_avg = Column(Float, nullable=True)
+    sleep_duration_min = Column(Float, nullable=True)
+    sleep_stages_json = Column(JSON, nullable=True)
+    workout_duration_min = Column(Float, nullable=True)
+    workout_count = Column(Integer, nullable=True)
+    metrics_json = Column(JSON, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class UserAutomationSettings(Base):
+    """Per-user configurable activity goals, timezone, and event notification preferences."""
+
+    __tablename__ = "user_automation_settings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), unique=True, nullable=False, index=True)
+    timezone_name = Column(String(64), default="UTC")
+    step_goal = Column(Integer, default=10000)
+    active_calories_goal = Column(Float, default=500.0)
+    sleep_goal_hours = Column(Float, default=8.0)
+    weekly_workout_goal = Column(Integer, default=4)
+    workout_minutes_goal = Column(Integer, default=150)
+    notify_daily_summary = Column(Integer, default=1)
+    notify_sleep_summary = Column(Integer, default=1)
+    notify_weekly_report = Column(Integer, default=1)
+    notify_sync_status = Column(Integer, default=1)
+    notify_device_alerts = Column(Integer, default=1)
+    notify_activity_reminders = Column(Integer, default=1)
+    email_authorized = Column(Integer, default=0)
+    push_enabled = Column(Integer, default=0)
+    push_token = Column(String(512), nullable=True)
+    cooldown_minutes = Column(Integer, default=120)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class AutomationJob(Base):
+    """Persistent idempotent background job queue with locking, backoff, and dead-letter handling."""
+
+    __tablename__ = "automation_jobs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_type = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, default="system", index=True)
+    idempotency_key = Column(String(128), unique=True, nullable=True, index=True)
+    status = Column(String(32), default="pending", index=True)  # pending, running, completed, retrying, failed, dead_letter
+    attempts = Column(Integer, default=0)
+    max_attempts = Column(Integer, default=5)
+    payload_json = Column(JSON, nullable=True)
+    result_json = Column(JSON, nullable=True)
+    error_category = Column(String(64), nullable=True)
+    error_message = Column(Text, nullable=True)
+    scheduled_for = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    locked_by = Column(String(64), nullable=True)
+    dead_lettered = Column(Integer, default=0, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class AutomationInsight(Base):
+    """Deduplicated sleep, activity, cardiovascular, and Luna AI insights."""
+
+    __tablename__ = "automation_insights"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    category = Column(String(64), nullable=False, index=True)  # sleep, activity, heart, sync, luna_ai
+    fingerprint = Column(String(64), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    summary = Column(Text, nullable=False)
+    severity = Column(String(32), default="info")
+    source = Column(String(32), default="rule_engine")  # rule_engine, luna_gemini
+    data_period = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class AutomationNotification(Base):
+    """Event-driven user notifications with cooldown and deduplication tracking."""
+
+    __tablename__ = "automation_notifications"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    category = Column(String(64), nullable=False, index=True)
+    channel = Column(String(32), default="in_app")  # in_app, push, email
+    title = Column(String(200), nullable=False)
+    message = Column(Text, nullable=False)
+    dedup_key = Column(String(128), nullable=True, index=True)
+    status = Column(String(32), default="delivered", index=True)  # queued, delivered, suppressed_cooldown, skipped_disabled, failed
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class AutomationReport(Base):
+    """Stored daily, weekly, and monthly reports with exact period boundaries and generation timestamps."""
+
+    __tablename__ = "automation_reports"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    report_type = Column(String(16), nullable=False, index=True)  # daily, weekly, monthly
+    period_start = Column(String(64), nullable=False)
+    period_end = Column(String(64), nullable=False)
+    timezone_name = Column(String(64), default="UTC")
+    content_json = Column(JSON, nullable=False)
+    generated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
 
 _engine = None
@@ -144,6 +295,19 @@ def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
                 conn.execute(text("ALTER TABLE users ADD COLUMN profile_data JSON"))
             if "token_version" not in columns:
                 conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"))
+            if "role" not in columns:
+                conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(32) DEFAULT 'user'"))
+
+            hs_cursor = conn.execute(text("PRAGMA table_info(health_samples)"))
+            hs_columns = {row[1] for row in hs_cursor.fetchall()}
+            if "external_id" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN external_id VARCHAR(255)"))
+            if "is_deleted" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN is_deleted INTEGER DEFAULT 0"))
+            if "updated_at" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN updated_at DATETIME"))
+            if "metadata_json" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN metadata_json JSON"))
             conn.commit()
     except Exception:
         pass
@@ -156,6 +320,11 @@ def _get_session() -> Session:
         init_db()
     assert _SessionLocal is not None
     return _SessionLocal()
+
+
+def get_session() -> Session:
+    """Public session factory for backend modules."""
+    return _get_session()
 
 
 def log_event(
@@ -282,12 +451,13 @@ def upsert_oauth_user(
 
 
 def update_user_profile(user_id: int, **fields: Any) -> Optional[User]:
+    allowed_fields = {"name", "bio", "avatar_url", "profile_data"}
     with _get_session() as s:
         user = s.query(User).filter(User.id == user_id).first()
         if not user:
             return None
         for key, value in fields.items():
-            if hasattr(user, key) and key not in ("id", "created_at"):
+            if key in allowed_fields and hasattr(user, key):
                 setattr(user, key, value)
         s.commit()
         s.refresh(user)
@@ -311,6 +481,7 @@ def user_to_dict(user: User) -> Dict[str, Any]:
         "provider_id": user.provider_id,
         "avatar_url": user.avatar_url,
         "bio": user.bio,
+        "role": getattr(user, "role", "user") or "user",
         "profile_data": user.profile_data or {},
         "created_at": user.created_at.isoformat() if user.created_at else None,
         "last_login": user.last_login.isoformat() if user.last_login else None,
@@ -442,6 +613,18 @@ def delete_user_account(user_id: int) -> bool:
         s.query(HealthSample).filter(
             (HealthSample.user_id == user_label) | (HealthSample.user_id == user_email)
         ).delete()
+        for model_cls in (
+            HealthSyncCursor,
+            HealthAggregate,
+            UserAutomationSettings,
+            AutomationJob,
+            AutomationInsight,
+            AutomationNotification,
+            AutomationReport,
+        ):
+            s.query(model_cls).filter(
+                (model_cls.user_id == user_label) | (model_cls.user_id == user_email)
+            ).delete()
         # Delete user
         s.delete(user)
         s.commit()
@@ -637,10 +820,10 @@ def save_health_samples(samples: List[Dict[str, Any]], user_id: str = "default")
 def get_latest_health_samples(user_id: str = "default") -> Dict[str, Any]:
     """Returns the most recent sample for each tracked metric."""
     with _get_session() as s:
-        # Query distinct metrics
+        # Query distinct metrics (excluding soft-deleted records)
         samples = (
             s.query(HealthSample)
-            .filter(HealthSample.user_id == user_id)
+            .filter(HealthSample.user_id == user_id, (HealthSample.is_deleted == 0) | (HealthSample.is_deleted.is_(None)))
             .order_by(desc(HealthSample.timestamp))
             .all()
         )
@@ -668,7 +851,11 @@ def get_health_sample_history(
     with _get_session() as s:
         rows = (
             s.query(HealthSample)
-            .filter(HealthSample.user_id == user_id, HealthSample.metric == metric.lower().strip())
+            .filter(
+                HealthSample.user_id == user_id,
+                HealthSample.metric == metric.lower().strip(),
+                (HealthSample.is_deleted == 0) | (HealthSample.is_deleted.is_(None)),
+            )
             .order_by(desc(HealthSample.timestamp))
             .limit(limit)
             .all()

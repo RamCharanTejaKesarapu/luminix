@@ -109,6 +109,63 @@ class HealthConnectAdapter {
       return [];
     }
   }
+
+  async readSleepSessions(startTime, endTime) {
+    if (!this.HealthConnect) return [];
+    try {
+      const filter = {
+        operator: 'between',
+        startTime: startTime || new Date(Date.now() - 7 * 86400000).toISOString(),
+        endTime: endTime || new Date().toISOString(),
+      };
+      const response = await this.HealthConnect.readRecords('SleepSession', { timeRangeFilter: filter });
+      return response.records || [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async readHeartRateVariability(startTime, endTime) {
+    if (!this.HealthConnect) return [];
+    try {
+      const filter = {
+        operator: 'between',
+        startTime: startTime || new Date(Date.now() - 7 * 86400000).toISOString(),
+        endTime: endTime || new Date().toISOString(),
+      };
+      const response = await this.HealthConnect.readRecords('HeartRateVariabilityRmssd', { timeRangeFilter: filter });
+      return response.records || [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async readChanges(changesToken) {
+    if (!this.HealthConnect || !this.HealthConnect.getChanges) {
+      return { nextChangesToken: changesToken || null, upserted: [], deletedIds: [] };
+    }
+    try {
+      let token = changesToken;
+      if (!token && this.HealthConnect.getChangesToken) {
+        token = await this.HealthConnect.getChangesToken({
+          recordTypes: ['HeartRate', 'HeartRateVariabilityRmssd', 'Steps', 'SleepSession', 'BloodPressure'],
+        });
+      }
+      if (!token) return { nextChangesToken: null, upserted: [], deletedIds: [] };
+      const res = await this.HealthConnect.getChanges(token);
+      const changes = res?.changes || [];
+      const upserted = changes.filter((c) => c.type === 'Upsert' && c.record).map((c) => c.record);
+      const deletedIds = changes.filter((c) => c.type === 'Delete' && c.recordId).map((c) => c.recordId);
+      return {
+        nextChangesToken: res?.nextChangesToken || token,
+        upserted,
+        deletedIds,
+      };
+    } catch (e) {
+      console.warn('[HealthConnectAdapter] readChanges error:', e);
+      return { nextChangesToken: changesToken || null, upserted: [], deletedIds: [] };
+    }
+  }
 }
 
 export default new HealthConnectAdapter();

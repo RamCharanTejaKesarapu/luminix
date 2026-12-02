@@ -22,18 +22,37 @@ class HealthDataReader {
   }
 
   /**
-   * Reads all active vitals from the native health store.
+   * Reads incremental vitals, sleep, and HRV since last sync watermark.
    */
-  async readAllCurrentVitals(userId = 'default') {
+  async readAllCurrentVitals(userId = 'default', sinceTimestamp = null) {
     const records = [];
+    const sinceDate = sinceTimestamp ? new Date(sinceTimestamp) : new Date(Date.now() - 15 * 60000);
 
     try {
       if (this.platform === 'ios') {
         // Read iOS HealthKit
-        const hrSamples = await HealthKitAdapter.getHeartRateSamples(new Date(Date.now() - 15 * 60000), 5);
+        const hrSamples = await HealthKitAdapter.getHeartRateSamples(sinceDate, 20);
         if (hrSamples && hrSamples.length > 0) {
           const normHR = HealthDataNormalizer.normalizeHealthKitSample(hrSamples[0], 'heart_rate', userId);
           if (normHR) records.push(normHR);
+        }
+
+        const rhrSamples = await HealthKitAdapter.getRestingHeartRateSamples(sinceDate, 7);
+        if (rhrSamples && rhrSamples.length > 0) {
+          const normRHR = HealthDataNormalizer.normalizeHealthKitSample(rhrSamples[0], 'resting_heart_rate', userId);
+          if (normRHR) records.push(normRHR);
+        }
+
+        const hrvSamples = await HealthKitAdapter.getHrvSamples(sinceDate, 10);
+        if (hrvSamples && hrvSamples.length > 0) {
+          const normHRV = HealthDataNormalizer.normalizeHealthKitSample(hrvSamples[0], 'hrv', userId);
+          if (normHRV) records.push(normHRV);
+        }
+
+        const sleepSamples = await HealthKitAdapter.getSleepSamples(sinceDate, 10);
+        for (const sl of sleepSamples || []) {
+          const normSleep = HealthDataNormalizer.normalizeHealthKitSample(sl, 'sleep_duration', userId);
+          if (normSleep) records.push(normSleep);
         }
 
         const steps = await HealthKitAdapter.getStepCount();
@@ -63,6 +82,18 @@ class HealthDataReader {
         if (hrRecords && hrRecords.length > 0) {
           const normHR = HealthDataNormalizer.normalizeHealthConnectRecord(hrRecords[hrRecords.length - 1], 'heart_rate', userId);
           if (normHR) records.push(normHR);
+        }
+
+        const hrvRecords = await HealthConnectAdapter.readHeartRateVariability(sinceDate.toISOString());
+        if (hrvRecords && hrvRecords.length > 0) {
+          const normHRV = HealthDataNormalizer.normalizeHealthConnectRecord(hrvRecords[hrvRecords.length - 1], 'hrv', userId);
+          if (normHRV) records.push(normHRV);
+        }
+
+        const sleepRecords = await HealthConnectAdapter.readSleepSessions(sinceDate.toISOString());
+        for (const sl of sleepRecords || []) {
+          const normSleep = HealthDataNormalizer.normalizeHealthConnectRecord(sl, 'sleep_duration', userId);
+          if (normSleep) records.push(normSleep);
         }
 
         const stepsRecords = await HealthConnectAdapter.readSteps();

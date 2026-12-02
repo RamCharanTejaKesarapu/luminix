@@ -38,16 +38,23 @@ class HealthDataNormalizer {
     else if (metricType === 'body_temperature') unit = '°C';
     else if (metricType === 'respiratory_rate') unit = 'breaths/min';
     else if (metricType === 'distance') unit = 'm';
-    else if (metricType === 'active_calories') unit = 'kcal';
+    else if (metricType === 'active_calories' || metricType === 'total_calories') unit = 'kcal';
+    else if (metricType === 'sleep_duration' || metricType === 'workout_duration') unit = 'min';
+
+    let computedVal = val;
+    if (metricType === 'sleep_duration' && !rawSample.value && rawSample.startDate && rawSample.endDate) {
+      computedVal = Math.max(0, (new Date(rawSample.endDate) - new Date(rawSample.startDate)) / 60000);
+    }
 
     return {
       userId,
       metric: metricType,
-      value: val,
+      value: computedVal,
       unit,
       timestamp: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : new Date().toISOString(),
       startTime: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : null,
       endTime: rawSample.endDate ? new Date(rawSample.endDate).toISOString() : null,
+      externalId: rawSample.id || rawSample.uuid || null,
       source: 'healthkit',
       device: rawSample.device || 'Apple Watch',
       quality: 'device_measured',
@@ -103,9 +110,23 @@ class HealthDataNormalizer {
     } else if (metricType === 'distance') {
       val = record.distance?.inMeters || record.distance || 0;
       unit = 'm';
-    } else if (metricType === 'active_calories') {
+    } else if (metricType === 'active_calories' || metricType === 'total_calories') {
       val = record.energy?.inKilocalories || record.energy || 0;
       unit = 'kcal';
+    } else if (metricType === 'sleep_duration') {
+      if (record.startTime && record.endTime) {
+        val = Math.max(0, (new Date(record.endTime) - new Date(record.startTime)) / 60000);
+      } else {
+        val = record.durationMinutes || 0;
+      }
+      unit = 'min';
+    } else if (metricType === 'workout_duration') {
+      if (record.startTime && record.endTime) {
+        val = Math.max(0, (new Date(record.endTime) - new Date(record.startTime)) / 60000);
+      } else {
+        val = record.durationMinutes || 0;
+      }
+      unit = 'min';
     }
 
     return {
@@ -116,6 +137,7 @@ class HealthDataNormalizer {
       timestamp: record.startTime || record.time ? new Date(record.startTime || record.time).toISOString() : new Date().toISOString(),
       startTime: record.startTime ? new Date(record.startTime).toISOString() : null,
       endTime: record.endTime ? new Date(record.endTime).toISOString() : null,
+      externalId: record.metadata?.id || null,
       source: 'health_connect',
       device: record.metadata?.device?.model || 'Wear OS Device',
       quality: 'device_measured',
