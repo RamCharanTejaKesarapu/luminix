@@ -624,7 +624,10 @@ window.renderAuthView = async function() {
     // Mount language selector inside auth header
     const langMount = document.getElementById('auth-lang-selector-mount');
     if (langMount && window.luminixI18n?.createLanguageSelector) {
-        langMount.appendChild(window.luminixI18n.createLanguageSelector());
+        const langSel = window.luminixI18n.createLanguageSelector();
+        if (langSel instanceof Node) {
+            langMount.appendChild(langSel);
+        }
     }
 
     // Attach language change listener to re-render auth view dynamically

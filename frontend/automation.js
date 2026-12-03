@@ -17,6 +17,21 @@
       .replace(/'/g, "&#39;");
   }
 
+  function getApiBase() {
+    try {
+      const saved = localStorage.getItem("luminix_api_base_url") || "";
+      return saved.trim().replace(/\/+$/, "");
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function resolveApiUrl(path) {
+    if (/^https?:\/\//i.test(path)) return path;
+    const base = getApiBase();
+    return base ? `${base}${path}` : path;
+  }
+
   function authHeaders() {
     const headers = { "Content-Type": "application/json" };
     try {
@@ -29,13 +44,13 @@
   }
 
   async function apiGet(path) {
-    const res = await fetch(path, { headers: authHeaders(), credentials: "include" });
+    const res = await fetch(resolveApiUrl(path), { headers: authHeaders(), credentials: "include" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return await res.json();
   }
 
   async function apiPost(path, body) {
-    const res = await fetch(path, {
+    const res = await fetch(resolveApiUrl(path), {
       method: "POST",
       headers: authHeaders(),
       credentials: "include",
@@ -46,7 +61,7 @@
   }
 
   async function apiPut(path, body) {
-    const res = await fetch(path, {
+    const res = await fetch(resolveApiUrl(path), {
       method: "PUT",
       headers: authHeaders(),
       credentials: "include",
@@ -288,6 +303,10 @@
         maintBtn?.classList.remove("hidden");
         bkpBtn?.classList.remove("hidden");
         scopeBanner.innerHTML = `<div class="p-2.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300">ADMINISTRATOR SCOPE ACTIVE — Showing system-wide automation health (raw user health samples remain isolated).</div>`;
+      } else if (data.serverless_mode) {
+        maintBtn?.classList.add("hidden");
+        bkpBtn?.classList.add("hidden");
+        scopeBanner.innerHTML = `<div class="p-2.5 rounded border border-sky-500/40 bg-sky-500/10 text-sky-200">NETLIFY SERVERLESS STANDBY — Hosting static web + serverless functions. Native Kotlin/Swift mobile sync &amp; SQLite backups activate automatically when connected to a FastAPI backend (<code>LUMINIX_BACKEND_URL</code>).</div>`;
       } else {
         maintBtn?.classList.add("hidden");
         bkpBtn?.classList.add("hidden");

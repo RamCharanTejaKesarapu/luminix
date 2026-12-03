@@ -468,7 +468,7 @@ body.cursor-hover .custom-cursor {
     text-overflow: ellipsis;
 }
 
-@media (max-width: 1380px) {
+@media (max-width: 1580px) {
     .header-center {
         display: none;
     }
