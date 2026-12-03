@@ -420,12 +420,12 @@
       document.getElementById("cc-sec-database").innerHTML = `
         <h3 class="font-mono text-xs uppercase tracking-widest text-[var(--vermilion)] mb-3">06 // DATABASE HEALTH &amp; BACKUP INTEGRITY</h3>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono">
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Connectivity</div><strong class="text-base">${db.connected ? "Connected" : "Degraded"}</strong></div>
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Integrity</div><strong class="text-base">${escapeHtml(db.integrity_status || "unknown")}</strong></div>
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Storage</div><strong class="text-base">${formatBytes(db.storage_bytes || 0)}</strong></div>
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Tables</div><strong class="text-base">${escapeHtml(db.tables_count || 0)}</strong></div>
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Backups</div><strong class="text-base">${backups.length}</strong></div>
-          <div class="p-2.5 rounded border border-[var(--border-subtle)]"><div class="text-[var(--text-dim)]">Verify Status</div><strong class="text-xs">${escapeHtml(db.backup_verification_status || "none")}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Connectivity</div><strong class="text-xs break-words block mt-0.5">${db.connected ? "Connected" : (data.serverless_mode ? "Serverless" : "Degraded")}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Integrity</div><strong class="text-xs break-all block mt-0.5">${escapeHtml(db.integrity_status || "unknown")}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Storage</div><strong class="text-base block mt-0.5">${formatBytes(db.storage_bytes || 0)}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Tables</div><strong class="text-base block mt-0.5">${escapeHtml(db.tables_count || 0)}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Backups</div><strong class="text-base block mt-0.5">${backups.length}</strong></div>
+          <div class="p-2.5 rounded border border-[var(--border-subtle)] min-w-0 overflow-hidden"><div class="text-[var(--text-dim)]">Verify Status</div><strong class="text-xs break-all block mt-0.5">${escapeHtml(db.backup_verification_status || "none")}</strong></div>
         </div>
         ${sec ? `<div class="text-[11px] text-[var(--text-dim)] font-mono mt-3">Security (24h): Auth Fails ${escapeHtml(sec.failed_auth_events)}, WAF Blocks ${escapeHtml(sec.waf_or_unauthorized_blocks)}, Failed Batches ${escapeHtml(sec.failed_transfer_batches || 0)}</div>` : ""}
       `;
