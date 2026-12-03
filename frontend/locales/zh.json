@@ -317,7 +317,7 @@
     "faqA5": "所有导出的 PDF 档案均严格契合机构健康摘要标准。用户个人核心凭证通过高强度 Argon2 密码散列算法、JWT HS256 加密令牌及后端 Web 应用防火墙 (WAF) 实施严密防护与访问频次限制。",
     "architectTitle": "系统架构师",
     "architectSubtitle": "創造主 // 筑基者与造物之技",
-    "architectHeading": "由 Ram Charan Teja 倾注极致匠心雕琢而成。",
+    "architectHeading": "由 Luno 倾注极致匠心雕琢而成。",
     "architectLead": "在 Luminix 的底层，凝聚着将高频客户端计算机视觉、临床生物力学与独具意境的京都赛博美学融为一体的执着追求，旨在构筑真正自主进化的健康智能体系。",
     "architectRole": "⚡ 首席架构师",
     "architectTagline": "全栈 AI 系统架构师、计算机视觉工程师与数字技术探索者。Luminix 独立构建者。",

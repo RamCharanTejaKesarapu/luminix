@@ -1828,9 +1828,9 @@ window.showChaosLoading = function(onComplete) {
                         <span class="chaos-status-badge">QUANTUM SYNC</span>
                     </div>
 
-                    <!-- Chaos Graphic Banner with Image 2 -->
+                    <!-- Quantum Sync Graphic Banner -->
                     <div class="chaos-art-banner">
-                        <img src="/assets/chaos_loading_overlay.jpg" alt="Chaos Loading" onerror="this.parentElement.style.display='none'">
+                        <img src="/assets/auth/quantum-sync-banner.svg" alt="Luminix Biometric Cloud Sync Telemetry" onerror="this.parentElement.style.display='none'">
                     </div>
 
                     <!-- Chaos Title Typography -->

@@ -1,56 +1,69 @@
-/**
- * Luminix Mobile Health Bridge — Health Data Validator
- * Physiological sanity validator enforcing clinical ranges to eliminate
- * artifact anomalies and corrupted Bluetooth packets.
- */
-
-const PHYSIOLOGICAL_LIMITS = {
-  heart_rate: { min: 28, max: 250 }, // BPM
-  resting_heart_rate: { min: 30, max: 140 }, // BPM
-  hrv: { min: 3, max: 350 }, // ms
-  spo2: { min: 65, max: 100 }, // %
-  body_temperature: { min: 32.0, max: 43.5 }, // °C
-  respiratory_rate: { min: 4, max: 60 }, // breaths/min
+const BOUNDS = {
   steps: { min: 0, max: 200000 },
-  systolic: { min: 55, max: 275 }, // mmHg
-  diastolic: { min: 30, max: 175 }, // mmHg
+  distance: { min: 0, max: 300000 },
+  active_calories: { min: 0, max: 15000 },
+  total_calories: { min: 0, max: 20000 },
+  basal_calories: { min: 300, max: 6000 },
+  heart_rate: { min: 25, max: 245 },
+  resting_heart_rate: { min: 25, max: 160 },
+  hrv: { min: 1, max: 350 },
+  spo2: { min: 50, max: 100 },
+  blood_pressure_systolic: { min: 50, max: 260 },
+  blood_pressure_diastolic: { min: 30, max: 180 },
+  sleep_duration: { min: 1, max: 1440 },
+  workout_duration: { min: 1, max: 1440 },
+  weight: { min: 20, max: 400 },
+  height: { min: 60, max: 260 },
+  body_fat: { min: 2, max: 70 },
+  body_temperature: { min: 30, max: 44 },
+  blood_glucose: { min: 20, max: 700 },
+  hydration: { min: 1, max: 20000 },
+  respiratory_rate: { min: 4, max: 70 },
 };
 
 class HealthDataValidator {
-  /**
-   * Validates a single normalized Luminix health record.
-   * Returns true if clinically plausible, false if corrupted artifact.
-   */
   validateRecord(record) {
-    if (!record || !record.metric) return false;
-
-    if (record.metric === 'blood_pressure') {
-      const sys = record.systolic;
-      const dia = record.diastolic;
-      if (typeof sys !== 'number' || typeof dia !== 'number') return false;
-      if (sys < PHYSIOLOGICAL_LIMITS.systolic.min || sys > PHYSIOLOGICAL_LIMITS.systolic.max) return false;
-      if (dia < PHYSIOLOGICAL_LIMITS.diastolic.min || dia > PHYSIOLOGICAL_LIMITS.diastolic.max) return false;
-      if (dia >= sys) return false; // Diastolic must be lower than Systolic
-      return true;
+    if (!record || typeof record !== 'object') {
+      return { valid: false, reason: 'Invalid record shape' };
+    }
+    const metric = record.metric_type;
+    const val = Number(record.value);
+    if (!metric || Number.isNaN(val) || !Number.isFinite(val)) {
+      return { valid: false, reason: `Non-numeric value for ${metric}` };
     }
 
-    const limits = PHYSIOLOGICAL_LIMITS[record.metric];
-    if (!limits) {
-      // Unknown metric, allow if finite number
-      return typeof record.value === 'number' && Number.isFinite(record.value);
+    const range = BOUNDS[metric];
+    if (!range) {
+      return { valid: false, reason: `Unsupported metric: ${metric}` };
+    }
+    if (val < range.min || val > range.max) {
+      return { valid: false, reason: `${metric} value ${val} out of bounds [${range.min}, ${range.max}]` };
     }
 
-    const val = record.value;
-    if (typeof val !== 'number' || !Number.isFinite(val)) return false;
-    return val >= limits.min && val <= limits.max;
+    const ts = record.timestamp || record.recorded_at;
+    if (!ts || Number.isNaN(Date.parse(ts))) {
+      return { valid: false, reason: 'Invalid timestamp' };
+    }
+    if (record.start_time && record.end_time) {
+      if (Date.parse(record.end_time) < Date.parse(record.start_time)) {
+        return { valid: false, reason: 'end_time precedes start_time' };
+      }
+    }
+    return { valid: true };
   }
 
-  /**
-   * Filters an array of normalized records, keeping only valid items.
-   */
   filterValidRecords(records) {
-    if (!Array.isArray(records)) return [];
-    return records.filter((r) => this.validateRecord(r));
+    const valid = [];
+    const rejected = [];
+    for (const r of records || []) {
+      const check = this.validateRecord(r);
+      if (check.valid) {
+        valid.push(r);
+      } else {
+        rejected.push({ record: r, reason: check.reason });
+      }
+    }
+    return { valid, rejected };
   }
 }
 

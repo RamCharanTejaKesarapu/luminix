@@ -1,6 +1,6 @@
 /**
  * Netlify Serverless Function for Luminix Creator Donations & Notes
- * Receives donation note pledges and forwards instant alerts to Ram Charan Teja (luno97802@gmail.com).
+ * Receives donation note pledges and forwards instant alerts to Luno (luno97802@gmail.com).
  */
 
 exports.handler = async function(event, context) {
@@ -32,7 +32,7 @@ exports.handler = async function(event, context) {
         const note = (body.note || "").trim();
         const channel = body.channel || "Direct Support / Netlify";
 
-        // Dispatch email notification to Ram Charan Teja (luno97802@gmail.com)
+        // Dispatch email notification to Luno (luno97802@gmail.com)
         try {
             await fetch("https://formsubmit.co/ajax/luno97802@gmail.com", {
                 method: "POST",
@@ -64,7 +64,7 @@ exports.handler = async function(event, context) {
             },
             body: JSON.stringify({
                 status: "success",
-                message: "Donation recorded and instant alert dispatched to Ram Charan Teja!",
+                message: "Donation recorded and instant alert dispatched to Luno!",
                 amount: amount,
                 donor_name: name,
                 remaining_today: 4

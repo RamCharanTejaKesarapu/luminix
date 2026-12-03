@@ -297,7 +297,7 @@ ES_TRANSLATIONS = {
         "faqA5": "Todos los documentos se apegan a normas clínicas institucionales con hash Argon2, tokens JWT HS256 y cortafuegos WAF con límite de tasa.",
         "architectTitle": "El Arquitecto",
         "architectSubtitle": "創造主 // CREADOR Y ARTE DEL SISTEMA",
-        "architectHeading": "Creado por Ram Charan Teja con visión inquebrantable.",
+        "architectHeading": "Creado por Luno con visión inquebrantable.",
         "architectLead": "Detrás de Luminix hay una obsesión por fusionar visión por computadora de alta frecuencia, biomecánica clínica y estética ciber Kioto en una plataforma de salud autónoma.",
         "architectRole": "⚡ ARQUITECTO",
         "architectTagline": "Arquitecto de Sistemas de IA Full-Stack, Ingeniero de Visión Artificial y Tecnólogo Creativo. Único creador del ecosistema Luminix.",

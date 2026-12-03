@@ -133,7 +133,7 @@ FR_TRANSLATIONS = {
         "faqQ5": "Les rapports PDF cliniques et les données sont-ils sécurisés ?",
         "faqA5": "Oui. Les données sont chiffrées localement et protégées par Argon2, des jetons JWT et notre pare-feu applicatif (WAF).",
         "creatorEyebrow": "Chapitre 06 — L'Architecte", "creatorTag": "創造主 // CONCEPTEUR & VISION",
-        "creatorHead": "Conçu par Ram Charan Teja avec une vision intransigeante.",
+        "creatorHead": "Conçu par Luno avec une vision intransigeante.",
         "creatorSub": "Luminix est né d'une passion : fusionner vision par ordinateur haute fréquence côté client, rigueur biomécanique et esthétique cyber-Kyoto.",
         "creatorRole": "Architecte Systèmes IA Full-Stack, Ingénieur Vision par Ordinateur. Créateur exclusif de l'écosystème Luminix.",
         "creatorBio": "MediaPipe Vision • Architecture FastAPI • WebGL & Three.js • LLM Gemini Multi-Modèles • Trigonométrie Cinématique",

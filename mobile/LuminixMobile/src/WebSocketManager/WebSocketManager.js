@@ -1,89 +1,65 @@
-/**
- * Luminix Mobile Health Bridge — WebSocket Manager
- * Maintains resilient bi-directional WebSocket session to /api/v1/health/live/ws
- * for live telemetry uplink and cardiac/heart risk alerts reception.
- */
-
 import AuthManager from '../Authentication/AuthManager';
 
 class WebSocketManager {
   constructor() {
     this.ws = null;
     this.isConnected = false;
-    this.reconnectTimer = null;
     this.listeners = new Set();
+    this.reconnectTimer = null;
+    this.backoffMs = 3000;
   }
 
   connect() {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
-
-    const wsUrl = AuthManager.getWebSocketUrl();
+    const url = AuthManager.getWebSocketUrl();
     try {
-      this.ws = new WebSocket(wsUrl);
-
+      this.ws = new WebSocket(url);
       this.ws.onopen = () => {
         this.isConnected = true;
-        this.notifyListeners({ type: 'STATUS_CHANGE', status: 'connected' });
-
-        // Identify bridge client
-        this.send({
-          type: 'register_bridge',
-          userId: AuthManager.userId,
-          platform: 'mobile_bridge',
-          timestamp: new Date().toISOString(),
-        });
+        this.backoffMs = 3000;
+        this.notifyListeners({ event: 'ws_connected' });
       };
-
-      this.ws.onmessage = (event) => {
+      this.ws.onmessage = (evt) => {
         try {
-          const packet = JSON.parse(event.data);
-          this.notifyListeners(packet);
-        } catch (e) {
-          console.warn('[WebSocketManager] Failed to parse inbound packet', e);
+          const data = JSON.parse(evt.data);
+          this.notifyListeners(data);
+        } catch (_e) {
+          // Ignore malformed WS payloads
         }
       };
-
       this.ws.onerror = (err) => {
-        console.warn('[WebSocketManager] WebSocket error:', err.message);
+        this.notifyListeners({ event: 'ws_error', message: err?.message || 'WebSocket connection issue' });
       };
-
       this.ws.onclose = () => {
         this.isConnected = false;
-        this.notifyListeners({ type: 'STATUS_CHANGE', status: 'disconnected' });
+        this.notifyListeners({ event: 'ws_disconnected' });
         this.scheduleReconnect();
       };
-    } catch (e) {
-      console.warn('[WebSocketManager] connection initialization failed:', e);
+    } catch (_e) {
       this.scheduleReconnect();
     }
   }
 
   scheduleReconnect() {
-    if (this.reconnectTimer) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      if (!this.isConnected) {
-        this.connect();
-      }
-    }, 4000);
+      this.backoffMs = Math.min(30000, this.backoffMs * 2);
+      this.connect();
+    }, this.backoffMs);
   }
 
   send(payload) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
-      return true;
     }
-    return false;
   }
 
   disconnect() {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.ws) {
+      this.ws.onclose = null;
       this.ws.close();
       this.ws = null;
     }
@@ -99,8 +75,8 @@ class WebSocketManager {
     this.listeners.forEach((cb) => {
       try {
         cb(data);
-      } catch (e) {
-        console.error('[WebSocketManager] listener callback threw:', e);
+      } catch (_e) {
+        // Ignore subscriber error
       }
     });
   }

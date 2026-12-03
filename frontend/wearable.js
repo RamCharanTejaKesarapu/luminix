@@ -115,6 +115,19 @@ function escapeHtml(str) {
         isLiveMonitoring: false,
         liveWs: null,
         livePacketCount: 0,
+        universalLoadedOnce: false,
+        universalLoading: false,
+        universalProviders: [],
+        universalConnections: [],
+        universalPermissions: null,
+        universalSyncStatus: null,
+        universalSyncHistory: [],
+        universalSummary: null,
+        universalTrendsPeriod: 'daily',
+        universalTrends: null,
+        universalReconciliation: null,
+        universalWorkouts: [],
+        universalSleepSessions: [],
         fetchSequenceActive: false,
         fetchSequenceStep: 0,
         fetchSequenceSteps: [
@@ -478,6 +491,27 @@ function escapeHtml(str) {
                 try {
                     const packet = JSON.parse(event.data);
                     bridgeState.livePacketCount++;
+
+                    const evtType = packet.event || packet.type;
+                    if (
+                        evtType === 'sync_completed' ||
+                        evtType === 'new_records' ||
+                        evtType === 'device_connected' ||
+                        evtType === 'connection_revoked' ||
+                        evtType === 'permission_changed' ||
+                        evtType === 'health_data_erased'
+                    ) {
+                        const labelMap = {
+                            sync_completed: '⚡ Health Bridge sync completed',
+                            new_records: '📈 New genuine health records synced',
+                            device_connected: '🔗 Health device / provider connected',
+                            connection_revoked: '🔌 Health connection revoked',
+                            permission_changed: '🛡️ Health permissions updated',
+                            health_data_erased: '🧹 Synced health bridge records erased',
+                        };
+                        window.showToast?.(labelMap[evtType] || `Health Bridge update: ${evtType}`, 'info', 3500);
+                        window.refreshUniversalHealthBridge?.(true);
+                    }
 
                     if (packet.telemetry) {
                         const t = packet.telemetry;
@@ -2921,8 +2955,8 @@ function escapeHtml(str) {
                 <div class="wearable-status-card mb-6">
                     <div class="flex items-center justify-between flex-wrap gap-4">
                         <div class="flex items-center gap-3.5">
-                            <div class="wearable-device-avatar text-2xl">
-                                ${isConnected ? (wearableState.deviceType === 'phone' ? '📱' : '⌚') : '📡'}
+                            <div class="wearable-device-avatar overflow-hidden p-0">
+                                <img src="${isConnected && wearableState.deviceType === 'phone' ? '/assets/wearables/smartphone-bridge.svg' : '/assets/wearables/smartwatch-bridge.svg'}" alt="Luminix Wearable Hardware Telemetry Bridge" class="w-full h-full object-cover" />
                             </div>
                             <div>
                                 <div class="flex items-center gap-2 flex-wrap">
@@ -3454,20 +3488,357 @@ function escapeHtml(str) {
                         </div>
                     ` : `
                         <div class="p-6 text-center text-xs text-[var(--bone-dim)] font-mono leading-relaxed bg-[rgba(255,255,255,0.01)] rounded-lg border border-[var(--border-subtle)]">
-                            <div class="text-2xl mb-2">⚡</div>
+                            <img src="/assets/health/biometric-analytics-banner.svg" alt="Cardiovascular ECG, SpO2 & Sleep Recovery Telemetry Visualization" class="w-full max-w-md h-28 object-cover rounded-lg mx-auto mb-3 border border-[var(--border-subtle)]" />
                             <p class="max-w-md mx-auto">
                                 Hardware telemetry stream is currently in standby. Click <strong>CONNECT BLUETOOTH MODULE</strong> above to scan your smart watch / phone, or pair via Wi-Fi Companion to begin real-time biometric analysis.
                             </p>
                         </div>
                     `}
                 </div>
+
+                <!-- ═══════════════════════════════════════════════════════════
+                     UNIVERSAL HEALTH DATA BRIDGE CONSOLE
+                     (Android Health Connect, Apple HealthKit, Fitbit, Garmin, DPDP)
+                ════════════════════════════════════════════════════════════ -->
+                <div class="editorial-card p-6 mb-8" id="universal-health-bridge-console">
+                    <div class="flex items-center justify-between flex-wrap gap-3 mb-5">
+                        <div>
+                            <div class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)] mb-1">
+                                UNIVERSAL HEALTH DATA BRIDGE
+                            </div>
+                            <h3 class="font-display text-xl text-[var(--bone)]">
+                                Providers, Sync Pipeline, Reconciliation &amp; Privacy
+                            </h3>
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <button type="button" onclick="window.refreshUniversalHealthBridge(true)" class="btn-editorial-secondary text-xs py-2 px-3">
+                                ${bridgeState.universalLoading ? '⟳ Refreshing...' : '⟳ Refresh Bridge'}
+                            </button>
+                            <button type="button" onclick="window.exportUniversalHealthData()" class="btn-editorial-secondary text-xs py-2 px-3">
+                                ⬇ Export JSON
+                            </button>
+                            <button type="button" onclick="window.eraseUniversalHealthData()" class="btn-editorial-secondary text-xs py-2 px-3 border-red-500/40 text-red-300">
+                                🗑 Erase Health Data
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Provider Compatibility & Connection Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+                        ${(bridgeState.universalProviders.length ? bridgeState.universalProviders : [
+                            { id: 'health_connect', name: 'Android Health Connect', connection_mode: 'mobile_bridge', configured: true },
+                            { id: 'healthkit', name: 'Apple HealthKit', connection_mode: 'mobile_bridge', configured: true },
+                            { id: 'fitbit', name: 'Fitbit Web API', connection_mode: 'cloud_oauth2', configured: false },
+                            { id: 'garmin', name: 'Garmin Health API', connection_mode: 'cloud_partner_oauth', configured: false },
+                        ]).map((p) => `
+                            <div class="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] flex flex-col justify-between gap-3">
+                                <div>
+                                    <div class="flex items-center justify-between gap-2 mb-1">
+                                        <span class="font-medium text-sm text-[var(--bone)]">${p.name}</span>
+                                        <span class="font-mono text-[9px] px-2 py-0.5 rounded-full border ${p.configured ? 'border-emerald-500/40 text-emerald-400 bg-emerald-500/10' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">
+                                            ${p.configured ? 'READY' : 'SETUP REQ'}
+                                        </span>
+                                    </div>
+                                    <div class="font-mono text-[10px] text-[var(--bone-dim)]">${p.connection_mode || p.mode || 'bridge'}</div>
+                                    ${p.privacy_note ? `<div class="text-[10px] text-[var(--text-dim)] mt-1">${p.privacy_note}</div>` : ''}
+                                </div>
+                                ${p.id === 'fitbit' ? `
+                                    <button type="button" onclick="window.connectFitbitOAuth()" class="btn-editorial-secondary text-[10px] py-1.5 px-2.5 w-full">
+                                        ${p.configured ? 'Connect Fitbit OAuth2' : 'Check Fitbit OAuth Env'}
+                                    </button>
+                                ` : p.id === 'garmin' ? `
+                                    <button type="button" onclick="window.checkGarminOAuthStatus()" class="btn-editorial-secondary text-[10px] py-1.5 px-2.5 w-full">
+                                        ${p.configured ? 'Check Garmin Connection' : 'Partner Credentials Status'}
+                                    </button>
+                                ` : `
+                                    <div class="text-[10px] font-mono text-[var(--bone-dim)]">
+                                        Requires Luminix Mobile Companion on ${p.id === 'healthkit' ? 'iOS' : 'Android'}
+                                    </div>
+                                `}
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <!-- Connected Sources & Granular Consent Row -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+                        <div class="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                            <div class="font-mono text-[10px] uppercase tracking-wider text-[var(--bone-dim)] mb-3">
+                                Connected Sources (${bridgeState.universalConnections.length})
+                            </div>
+                            ${bridgeState.universalConnections.length === 0 ? `
+                                <p class="text-xs text-[var(--text-dim)]">
+                                    No authentic phone companion or wearable provider connected yet. Pair via Android Health Connect, Apple HealthKit mobile companion, or official Fitbit/Garmin OAuth.
+                                </p>
+                            ` : `
+                                <div class="space-y-2">
+                                    ${bridgeState.universalConnections.map((c) => `
+                                        <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[rgba(0,0,0,0.25)] border border-[var(--border-subtle)]">
+                                            <div>
+                                                <div class="text-xs font-semibold text-[var(--bone)]">${c.device_name}</div>
+                                                <div class="font-mono text-[10px] text-[var(--bone-dim)]">
+                                                    ${c.provider} • ${c.status} • Last sync: ${c.last_sync_at ? new Date(c.last_sync_at).toLocaleString() : 'Never'}
+                                                </div>
+                                            </div>
+                                            <button type="button" onclick="window.disconnectUniversalConnection('${c.connection_id}')" class="text-[10px] font-mono px-2 py-1 rounded border border-red-500/40 text-red-300 hover:bg-red-500/10">
+                                                Disconnect
+                                            </button>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `}
+                        </div>
+
+                        <div class="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                            <div class="font-mono text-[10px] uppercase tracking-wider text-[var(--bone-dim)] mb-3">
+                                Multi-Device Reconciliation &amp; Sync History
+                            </div>
+                            ${bridgeState.universalReconciliation?.explanation ? `
+                                <p class="text-xs text-[var(--bone)] mb-3 leading-relaxed">
+                                    ${bridgeState.universalReconciliation.explanation}
+                                </p>
+                            ` : `
+                                <p class="text-xs text-[var(--text-dim)] mb-3">
+                                    Priority engine reconciles overlapping sources (Wearable &gt; Health Connect / HealthKit &gt; Cloud &gt; Phone) without double counting.
+                                </p>
+                            `}
+                            <div class="space-y-1.5 max-h-36 overflow-y-auto">
+                                ${bridgeState.universalSyncHistory.length === 0 ? `
+                                    <div class="font-mono text-[10px] text-[var(--text-dim)]">No sync jobs logged yet.</div>
+                                ` : bridgeState.universalSyncHistory.slice(0, 5).map((job) => `
+                                    <div class="flex items-center justify-between text-[10px] font-mono text-[var(--bone-dim)] border-t border-[var(--border-subtle)] pt-1.5">
+                                        <span>${job.provider} (${job.sync_mode}) • ${job.status}</span>
+                                        <span>+${job.records_inserted ?? 0} / ${job.records_deduplicated ?? 0} dedup / ${job.records_rejected ?? 0} rej</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Trends Chart & Sessions -->
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                        <div class="lg:col-span-2 p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                            <div class="flex items-center justify-between mb-3">
+                                <span class="font-mono text-[10px] uppercase tracking-wider text-[var(--bone-dim)]">
+                                    Aggregated Trends (${bridgeState.universalTrendsPeriod})
+                                </span>
+                                <div class="flex gap-1">
+                                    ${['daily', 'weekly', 'monthly'].map((period) => `
+                                        <button type="button" onclick="window.setUniversalTrendsPeriod('${period}')" class="font-mono text-[10px] px-2 py-1 rounded border ${bridgeState.universalTrendsPeriod === period ? 'border-[var(--accent)] text-[var(--accent)] bg-[rgba(245,158,11,0.1)]' : 'border-[var(--border-subtle)] text-[var(--bone-dim)]'}">
+                                            ${period.toUpperCase()}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+                            ${(bridgeState.universalTrends?.series && bridgeState.universalTrends.series.length > 0) ? `
+                                <div class="h-44"><canvas id="universal-bridge-trends-chart"></canvas></div>
+                            ` : `
+                                <div class="h-32 flex items-center justify-center text-xs text-[var(--text-dim)] font-mono">
+                                    No historical trend buckets available yet — sync genuine device records to populate ${bridgeState.universalTrendsPeriod} trends.
+                                </div>
+                            `}
+                        </div>
+
+                        <div class="p-4 rounded-xl bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                            <div class="font-mono text-[10px] uppercase tracking-wider text-[var(--bone-dim)] mb-2">
+                                Granular Permissions &amp; Sessions
+                            </div>
+                            <div class="space-y-1.5 mb-3">
+                                ${['activity', 'heart', 'sleep', 'body', 'other'].map((cat) => {
+                                    const permsMap = bridgeState.universalPermissions?.permissions || {};
+                                    const granted = Object.values(permsMap).some((provCats) => provCats?.[cat]?.consent_granted);
+                                    return `
+                                        <label class="flex items-center justify-between text-xs text-[var(--bone)]">
+                                            <span class="capitalize">${cat}</span>
+                                            <input type="checkbox" ${granted ? 'checked' : ''} onchange="window.toggleUniversalPermissionCategory('health_connect', '${cat}', this.checked)" />
+                                        </label>
+                                    `;
+                                }).join('')}
+                            </div>
+                            <div class="font-mono text-[10px] text-[var(--bone-dim)] border-t border-[var(--border-subtle)] pt-2">
+                                Workouts: ${(bridgeState.universalWorkouts || []).length} • Sleep sessions: ${(bridgeState.universalSleepSessions || []).length}
+                            </div>
+                            <div class="text-[10px] text-[var(--text-dim)] mt-2">
+                                Non-medical informational analytics only. Does not replace clinical evaluation.
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         `;
+
+        // Render Universal Bridge Trends Chart when data series exist
+        if (bridgeState.universalTrends?.series?.length && typeof Chart !== 'undefined') {
+            setTimeout(() => {
+                const canvas = document.getElementById('universal-bridge-trends-chart');
+                if (!canvas) return;
+                if (window._universalTrendsChartInstance) {
+                    window._universalTrendsChartInstance.destroy();
+                }
+                const series = bridgeState.universalTrends.series;
+                window._universalTrendsChartInstance = new Chart(canvas.getContext('2d'), {
+                    type: 'bar',
+                    data: {
+                        labels: series.map((b) => b.period || ''),
+                        datasets: [{
+                            label: 'Steps',
+                            data: series.map((b) => b.steps ?? null),
+                            backgroundColor: 'rgba(245, 158, 11, 0.55)',
+                            borderColor: '#f59e0b',
+                            borderWidth: 1,
+                        }],
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                        },
+                        plugins: { legend: { labels: { color: '#e2e8f0' } } },
+                    },
+                });
+            }, 40);
+        }
+
+        if (!bridgeState.universalLoadedOnce) {
+            bridgeState.universalLoadedOnce = true;
+            setTimeout(() => {
+                window.refreshUniversalHealthBridge?.(false);
+            }, 80);
+        }
 
         // Proactively probe Bluetooth radio state and reflect live badge on render
         setTimeout(() => {
             checkBluetoothAvailability();
         }, 50);
+    };
+
+    window.refreshUniversalHealthBridge = async function(rerender = true) {
+        if (bridgeState.universalLoading) return;
+        bridgeState.universalLoading = true;
+        try {
+            const opts = { credentials: 'same-origin' };
+            const [provRes, connRes, permRes, syncRes, histRes, sumRes, trRes, recRes, wkRes, slpRes] = await Promise.all([
+                fetch('/api/health/providers', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/connections', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/permissions/status', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sync/status', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sync/history?limit=10', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/summary', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch(`/api/health/trends?period_type=${bridgeState.universalTrendsPeriod}`, opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sources-comparison?metric=steps', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/workouts?limit=10', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sleep/stages?limit=10', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+            ]);
+            if (provRes?.providers) bridgeState.universalProviders = provRes.providers;
+            if (connRes?.connections) bridgeState.universalConnections = connRes.connections;
+            if (permRes) bridgeState.universalPermissions = permRes;
+            if (syncRes) bridgeState.universalSyncStatus = syncRes;
+            if (histRes?.history) bridgeState.universalSyncHistory = histRes.history;
+            if (sumRes) bridgeState.universalSummary = sumRes;
+            if (trRes) bridgeState.universalTrends = trRes;
+            if (recRes) bridgeState.universalReconciliation = recRes;
+            if (wkRes?.items) bridgeState.universalWorkouts = wkRes.items;
+            if (slpRes?.items) bridgeState.universalSleepSessions = slpRes.items;
+        } finally {
+            bridgeState.universalLoading = false;
+            if (rerender && document.getElementById('universal-health-bridge-console')) {
+                renderCurrentView();
+            }
+        }
+    };
+
+    window.setUniversalTrendsPeriod = async function(period) {
+        bridgeState.universalTrendsPeriod = period;
+        const res = await fetch(`/api/health/trends?period_type=${encodeURIComponent(period)}`, { credentials: 'same-origin' })
+            .then(r => r.ok ? r.json() : null)
+            .catch(() => null);
+        if (res) bridgeState.universalTrends = res;
+        renderCurrentView();
+    };
+
+    window.toggleUniversalPermissionCategory = async function(provider, categoryKey, granted) {
+        const categories = { [categoryKey]: Boolean(granted) };
+        const res = await fetch('/api/health/permissions', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider, categories }),
+        });
+        if (res.ok) {
+            window.showToast?.(`Permission '${categoryKey}' ${granted ? 'enabled' : 'disabled'}.`, 'success', 2500);
+            await window.refreshUniversalHealthBridge(true);
+        } else {
+            window.showToast?.('Failed to update health permission category.', 'error', 3000);
+        }
+    };
+
+    window.disconnectUniversalConnection = async function(connectionId) {
+        const res = await fetch(`/api/health/connections/${connectionId}`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+        });
+        if (res.ok) {
+            window.showToast?.('Disconnected health source.', 'info', 2500);
+            await window.refreshUniversalHealthBridge(true);
+        }
+    };
+
+    window.connectFitbitOAuth = async function() {
+        const res = await fetch('/api/health/oauth/fitbit/authorize', { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (data.configured && data.auth_url) {
+            window.open(data.auth_url, '_blank', 'noopener,noreferrer');
+        } else {
+            const reqs = (data.external_requirements || []).join(', ');
+            window.showToast?.(`Fitbit OAuth requires server configuration: ${reqs}`, 'warning', 5000);
+        }
+    };
+
+    window.checkGarminOAuthStatus = async function() {
+        const res = await fetch('/api/health/oauth/garmin/status', { credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (data.configured) {
+            window.showToast?.('Garmin Health API credentials configured on server.', 'success', 3500);
+        } else {
+            const reqs = (data.external_requirements || []).join(', ');
+            window.showToast?.(`Garmin Partner Program required: ${reqs}`, 'warning', 5000);
+        }
+    };
+
+    window.exportUniversalHealthData = async function() {
+        const res = await fetch('/api/health/data/export', { credentials: 'same-origin' });
+        if (!res.ok) {
+            window.showToast?.('Unable to export health data.', 'error', 3000);
+            return;
+        }
+        const data = await res.json();
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `luminix-health-export-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        window.showToast?.('Downloaded DPDP health data JSON export.', 'success', 3000);
+    };
+
+    window.eraseUniversalHealthData = async function() {
+        if (!window.confirm('Permanently delete all Universal Health Bridge records, permissions, and connection history for your account?')) {
+            return;
+        }
+        const res = await fetch('/api/health/data?confirm_erase=true', {
+            method: 'DELETE',
+            credentials: 'same-origin',
+        });
+        if (res.ok) {
+            window.showToast?.('All synced health bridge data permanently erased.', 'success', 3500);
+            await window.refreshUniversalHealthBridge(true);
+        } else {
+            window.showToast?.('Health data erasure failed.', 'error', 3000);
+        }
     };
 
     window.wearableEngine = {

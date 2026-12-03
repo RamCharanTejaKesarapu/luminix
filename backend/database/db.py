@@ -100,10 +100,199 @@ class HealthSample(Base):
     device_id = Column(String(128), nullable=True)
     quality = Column(String(32), default="device_measured")
     external_id = Column(String(255), nullable=True, index=True)
+    timezone_name = Column(String(64), default="UTC")
+    source_app = Column(String(128), nullable=True)
     is_deleted = Column(Integer, default=0, index=True)
     updated_at = Column(DateTime(timezone=True), nullable=True)
     metadata_json = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class HealthConnection(Base):
+    """Persistent provider and wearable device connections per user."""
+
+    __tablename__ = "health_connections"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    connection_id = Column(String(128), unique=True, nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    device_name = Column(String(160), nullable=False)
+    device_id = Column(String(128), nullable=True, index=True)
+    device_type = Column(String(64), default="smartwatch")
+    platform = Column(String(64), nullable=True)
+    status = Column(String(32), default="connected", index=True)
+    last_sync_at = Column(DateTime(timezone=True), nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthPermission(Base):
+    """Granular permission state and explicit DPDP consent record per provider/category."""
+
+    __tablename__ = "health_permissions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    category = Column(String(64), nullable=False, index=True)
+    metric_scope = Column(String(255), nullable=True)
+    status = Column(String(32), default="unknown", index=True)
+    consent_granted = Column(Integer, default=0)
+    consent_purpose = Column(String(255), nullable=True)
+    consent_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthSleepSession(Base):
+    """Structured sleep sessions with Apple Core/REM/Deep and Android Light/Deep/REM stage breakdown."""
+
+    __tablename__ = "health_sleep_sessions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    external_id = Column(String(255), nullable=True, index=True)
+    source_provider = Column(String(64), nullable=False, index=True)
+    source_app = Column(String(128), nullable=True)
+    source_device = Column(String(128), nullable=True)
+    start_time = Column(DateTime(timezone=True), nullable=False, index=True)
+    end_time = Column(DateTime(timezone=True), nullable=False, index=True)
+    timezone_name = Column(String(64), default="UTC")
+    duration_min = Column(Float, nullable=True)
+    time_in_bed_min = Column(Float, nullable=True)
+    awake_min = Column(Float, nullable=True)
+    light_core_min = Column(Float, nullable=True)
+    deep_min = Column(Float, nullable=True)
+    rem_min = Column(Float, nullable=True)
+    sleep_score = Column(Float, nullable=True)
+    quality_status = Column(String(32), default="device_measured")
+    metadata_json = Column(JSON, nullable=True)
+    is_deleted = Column(Integer, default=0, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthActivitySession(Base):
+    """Daily or windowed activity summaries per provider/device."""
+
+    __tablename__ = "health_activity_sessions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    external_id = Column(String(255), nullable=True, index=True)
+    source_provider = Column(String(64), nullable=False, index=True)
+    source_app = Column(String(128), nullable=True)
+    source_device = Column(String(128), nullable=True)
+    period_date = Column(String(32), nullable=False, index=True)
+    timezone_name = Column(String(64), default="UTC")
+    steps = Column(Integer, nullable=True)
+    distance_m = Column(Float, nullable=True)
+    active_calories = Column(Float, nullable=True)
+    total_calories = Column(Float, nullable=True)
+    floors_climbed = Column(Float, nullable=True)
+    active_minutes = Column(Float, nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    is_deleted = Column(Integer, default=0, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthWorkout(Base):
+    """Discrete workout and exercise sessions from Apple Health, Health Connect, Fitbit, or Garmin."""
+
+    __tablename__ = "health_workouts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    external_id = Column(String(255), nullable=True, index=True)
+    source_provider = Column(String(64), nullable=False, index=True)
+    source_app = Column(String(128), nullable=True)
+    source_device = Column(String(128), nullable=True)
+    workout_type = Column(String(64), nullable=False, index=True)
+    start_time = Column(DateTime(timezone=True), nullable=False, index=True)
+    end_time = Column(DateTime(timezone=True), nullable=True)
+    timezone_name = Column(String(64), default="UTC")
+    duration_min = Column(Float, nullable=True)
+    distance_m = Column(Float, nullable=True)
+    calories_kcal = Column(Float, nullable=True)
+    avg_heart_rate = Column(Float, nullable=True)
+    max_heart_rate = Column(Float, nullable=True)
+    route_json = Column(JSON, nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    is_deleted = Column(Integer, default=0, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthSyncJob(Base):
+    """Observable history of health synchronization runs per user and provider."""
+
+    __tablename__ = "health_sync_jobs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(String(128), unique=True, nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    sync_mode = Column(String(32), default="incremental")
+    status = Column(String(32), default="completed", index=True)
+    records_received = Column(Integer, default=0)
+    records_inserted = Column(Integer, default=0)
+    records_updated = Column(Integer, default=0)
+    records_deduplicated = Column(Integer, default=0)
+    records_rejected = Column(Integer, default=0)
+    records_deleted = Column(Integer, default=0)
+    cursor_token = Column(String(512), nullable=True)
+    error_category = Column(String(64), nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class HealthDataSource(Base):
+    """Registered source apps/devices contributing health records with priority rules."""
+
+    __tablename__ = "health_data_sources"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    source_app = Column(String(128), nullable=True)
+    source_device = Column(String(128), nullable=True)
+    priority = Column(Integer, default=50)
+    is_active = Column(Integer, default=1)
+    last_seen_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    metadata_json = Column(JSON, nullable=True)
+
+
+class HealthAuditEvent(Base):
+    """DPDP-aligned audit trail for connections, consent, syncs, exports, and erasures."""
+
+    __tablename__ = "health_audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    provider = Column(String(64), nullable=True)
+    actor = Column(String(128), default="user")
+    details_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class HealthOAuthToken(Base):
+    """Server-side encrypted OAuth2 tokens for Fitbit/Garmin manufacturer integrations."""
+
+    __tablename__ = "health_oauth_tokens"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    encrypted_access_token = Column(Text, nullable=False)
+    encrypted_refresh_token = Column(Text, nullable=True)
+    scope = Column(String(512), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    external_user_id = Column(String(128), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
 class HealthSyncCursor(Base):
@@ -308,6 +497,10 @@ def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
                 conn.execute(text("ALTER TABLE health_samples ADD COLUMN updated_at DATETIME"))
             if "metadata_json" not in hs_columns:
                 conn.execute(text("ALTER TABLE health_samples ADD COLUMN metadata_json JSON"))
+            if "timezone_name" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN timezone_name VARCHAR(64) DEFAULT 'UTC'"))
+            if "source_app" not in hs_columns:
+                conn.execute(text("ALTER TABLE health_samples ADD COLUMN source_app VARCHAR(128)"))
             conn.commit()
     except Exception:
         pass
@@ -614,6 +807,15 @@ def delete_user_account(user_id: int) -> bool:
             (HealthSample.user_id == user_label) | (HealthSample.user_id == user_email)
         ).delete()
         for model_cls in (
+            HealthConnection,
+            HealthPermission,
+            HealthSleepSession,
+            HealthActivitySession,
+            HealthWorkout,
+            HealthSyncJob,
+            HealthDataSource,
+            HealthAuditEvent,
+            HealthOAuthToken,
             HealthSyncCursor,
             HealthAggregate,
             UserAutomationSettings,

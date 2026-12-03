@@ -1,165 +1,217 @@
-/**
- * Luminix Mobile Health Bridge — Health Data Normalizer
- * Architectural Reference: Section 8 (Normalized Luminix Data Model)
- * Converts raw vendor structures from HealthKit and Health Connect into
- * the unified Luminix Health Data Record schema.
- */
-
 class HealthDataNormalizer {
-  /**
-   * Normalizes an Apple HealthKit sample
-   */
-  normalizeHealthKitSample(rawSample, metricType, userId = 'default') {
+  _timezone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch (_e) {
+      return 'UTC';
+    }
+  }
+
+  _iso(ts) {
+    if (!ts) return new Date().toISOString();
+    const d = new Date(ts);
+    return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+  }
+
+  _base(metricType, value, unit, source, timestamp, options = {}) {
+    const iso = this._iso(timestamp);
+    return {
+      metric_type: metricType,
+      value: Number(value),
+      unit,
+      source,
+      source_app: options.sourceApp || null,
+      device_id: options.deviceId || null,
+      record_id: options.recordId || null,
+      timestamp: iso,
+      recorded_at: iso,
+      start_time: options.startTime ? this._iso(options.startTime) : iso,
+      end_time: options.endTime ? this._iso(options.endTime) : iso,
+      timezone_name: this._timezone(),
+      metadata: options.metadata || {},
+    };
+  }
+
+  normalizeHealthKitSample(rawSample, metricType, _userId = 'default_user') {
     if (!rawSample) return null;
-
-    if (metricType === 'blood_pressure') {
-      return {
-        userId,
-        metric: 'blood_pressure',
-        value: null,
-        unit: 'mmHg',
-        systolic: parseFloat(rawSample.bloodPressureSystolicValue || rawSample.systolic || 0),
-        diastolic: parseFloat(rawSample.bloodPressureDiastolicValue || rawSample.diastolic || 0),
-        timestamp: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : new Date().toISOString(),
-        startTime: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : null,
-        endTime: rawSample.endDate ? new Date(rawSample.endDate).toISOString() : null,
-        source: 'healthkit',
-        device: rawSample.device || 'Apple Watch',
-        quality: 'cuff_or_device_measured',
-      };
-    }
-
-    const val = typeof rawSample.value === 'number' ? rawSample.value : parseFloat(rawSample.value || 0);
-
-    let unit = 'count';
-    if (metricType === 'heart_rate' || metricType === 'resting_heart_rate') unit = 'bpm';
-    else if (metricType === 'hrv') unit = 'ms';
-    else if (metricType === 'spo2') unit = '%';
-    else if (metricType === 'body_temperature') unit = '°C';
-    else if (metricType === 'respiratory_rate') unit = 'breaths/min';
-    else if (metricType === 'distance') unit = 'm';
-    else if (metricType === 'active_calories' || metricType === 'total_calories') unit = 'kcal';
-    else if (metricType === 'sleep_duration' || metricType === 'workout_duration') unit = 'min';
-
-    let computedVal = val;
-    if (metricType === 'sleep_duration' && !rawSample.value && rawSample.startDate && rawSample.endDate) {
-      computedVal = Math.max(0, (new Date(rawSample.endDate) - new Date(rawSample.startDate)) / 60000);
-    }
-
-    return {
-      userId,
-      metric: metricType,
-      value: computedVal,
-      unit,
-      timestamp: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : new Date().toISOString(),
-      startTime: rawSample.startDate ? new Date(rawSample.startDate).toISOString() : null,
-      endTime: rawSample.endDate ? new Date(rawSample.endDate).toISOString() : null,
-      externalId: rawSample.id || rawSample.uuid || null,
-      source: 'healthkit',
-      device: rawSample.device || 'Apple Watch',
-      quality: 'device_measured',
+    const ts = rawSample.startDate || rawSample.endDate || rawSample.date;
+    const sourceApp = rawSample.sourceName || rawSample.sourceId || 'apple_health';
+    const recordId = rawSample.id || null;
+    const opts = {
+      sourceApp,
+      deviceId: rawSample.device || 'apple_iphone_or_watch',
+      recordId,
+      startTime: rawSample.startDate || ts,
+      endTime: rawSample.endDate || ts,
+      metadata: {
+        device: rawSample.device || null,
+        healthkit_type: metricType,
+      },
     };
+
+    switch (metricType) {
+      case 'steps':
+        return this._base('steps', rawSample.value, 'count', 'healthkit', ts, opts);
+      case 'distance':
+        return this._base('distance', rawSample.value, 'm', 'healthkit', ts, opts);
+      case 'active_calories':
+      case 'basal_calories':
+        return this._base(metricType, rawSample.value, 'kcal', 'healthkit', ts, opts);
+      case 'heart_rate':
+        return this._base('heart_rate', rawSample.value, 'bpm', 'healthkit', ts, opts);
+      case 'resting_heart_rate':
+        return this._base('resting_heart_rate', rawSample.value, 'bpm', 'healthkit', ts, opts);
+      case 'hrv': {
+        const raw = Number(rawSample.value);
+        const ms = raw > 0 && raw < 5 ? raw * 1000 : raw;
+        return this._base('hrv', Math.round(ms * 10) / 10, 'ms', 'healthkit', ts, opts);
+      }
+      case 'spo2': {
+        const pct = Number(rawSample.value) <= 1 ? Number(rawSample.value) * 100 : Number(rawSample.value);
+        return this._base('spo2', pct, '%', 'healthkit', ts, opts);
+      }
+      case 'blood_pressure_systolic':
+        return this._base('blood_pressure_systolic', rawSample.bloodPressureSystolicValue ?? rawSample.value, 'mmHg', 'healthkit', ts, opts);
+      case 'blood_pressure_diastolic':
+        return this._base('blood_pressure_diastolic', rawSample.bloodPressureDiastolicValue ?? rawSample.value, 'mmHg', 'healthkit', ts, opts);
+      case 'sleep_duration': {
+        const st = new Date(rawSample.startDate || ts);
+        const en = new Date(rawSample.endDate || ts);
+        const mins = Math.max(0, Math.round((en.getTime() - st.getTime()) / 60000));
+        return this._base('sleep_duration', mins, 'min', 'healthkit', ts, {
+          ...opts,
+          metadata: {
+            ...opts.metadata,
+            sleep_stage: rawSample.value || 'asleep',
+          },
+        });
+      }
+      case 'workout_duration': {
+        const st = new Date(rawSample.startDate || ts);
+        const en = new Date(rawSample.endDate || ts);
+        const mins = rawSample.duration ? Math.round(rawSample.duration / 60) : Math.max(1, Math.round((en.getTime() - st.getTime()) / 60000));
+        return this._base('workout_duration', mins, 'min', 'healthkit', ts, {
+          ...opts,
+          metadata: {
+            ...opts.metadata,
+            activity_type: rawSample.activityName || 'workout',
+            calories_kcal: rawSample.calories || null,
+            distance_m: rawSample.distance || null,
+          },
+        });
+      }
+      case 'weight':
+        return this._base('weight', rawSample.value, 'kg', 'healthkit', ts, opts);
+      case 'body_temperature':
+        return this._base('body_temperature', rawSample.value, 'C', 'healthkit', ts, opts);
+      case 'blood_glucose':
+        return this._base('blood_glucose', rawSample.value, 'mg/dL', 'healthkit', ts, opts);
+      case 'respiratory_rate':
+        return this._base('respiratory_rate', rawSample.value, 'breaths/min', 'healthkit', ts, opts);
+      default:
+        return null;
+    }
   }
 
-  /**
-   * Normalizes an Android Health Connect record
-   */
-  normalizeHealthConnectRecord(record, metricType, userId = 'default') {
+  normalizeHealthConnectRecord(record, metricType, _userId = 'default_user') {
     if (!record) return null;
-
-    if (metricType === 'blood_pressure') {
-      const sys = record.systolic?.inMillimetersOfMercury || record.systolic || 0;
-      const dia = record.diastolic?.inMillimetersOfMercury || record.diastolic || 0;
-      return {
-        userId,
-        metric: 'blood_pressure',
-        value: null,
-        unit: 'mmHg',
-        systolic: parseFloat(sys),
-        diastolic: parseFloat(dia),
-        timestamp: record.time ? new Date(record.time).toISOString() : new Date().toISOString(),
-        startTime: record.time ? new Date(record.time).toISOString() : null,
-        endTime: record.time ? new Date(record.time).toISOString() : null,
-        source: 'health_connect',
-        device: record.metadata?.device?.model || 'Wear OS Device',
-        quality: 'device_measured',
-      };
-    }
-
-    let val = 0;
-    let unit = 'count';
-
-    if (metricType === 'heart_rate' || metricType === 'resting_heart_rate') {
-      val = record.samples && record.samples.length > 0 ? record.samples[0].beatsPerMinute : record.beatsPerMinute || 0;
-      unit = 'bpm';
-    } else if (metricType === 'hrv') {
-      val = record.heartRateVariabilityMillis || (record.samples && record.samples.length > 0 ? record.samples[0].heartRateVariabilityMillis : 0) || 0;
-      unit = 'ms';
-    } else if (metricType === 'steps') {
-      val = record.count || 0;
-      unit = 'count';
-    } else if (metricType === 'spo2') {
-      val = record.percentage || 0;
-      unit = '%';
-    } else if (metricType === 'body_temperature') {
-      val = record.temperature?.inCelsius || record.temperature || 0;
-      unit = '°C';
-    } else if (metricType === 'respiratory_rate') {
-      val = record.rate || 0;
-      unit = 'breaths/min';
-    } else if (metricType === 'distance') {
-      val = record.distance?.inMeters || record.distance || 0;
-      unit = 'm';
-    } else if (metricType === 'active_calories' || metricType === 'total_calories') {
-      val = record.energy?.inKilocalories || record.energy || 0;
-      unit = 'kcal';
-    } else if (metricType === 'sleep_duration') {
-      if (record.startTime && record.endTime) {
-        val = Math.max(0, (new Date(record.endTime) - new Date(record.startTime)) / 60000);
-      } else {
-        val = record.durationMinutes || 0;
-      }
-      unit = 'min';
-    } else if (metricType === 'workout_duration') {
-      if (record.startTime && record.endTime) {
-        val = Math.max(0, (new Date(record.endTime) - new Date(record.startTime)) / 60000);
-      } else {
-        val = record.durationMinutes || 0;
-      }
-      unit = 'min';
-    }
-
-    return {
-      userId,
-      metric: metricType,
-      value: parseFloat(val),
-      unit,
-      timestamp: record.startTime || record.time ? new Date(record.startTime || record.time).toISOString() : new Date().toISOString(),
-      startTime: record.startTime ? new Date(record.startTime).toISOString() : null,
-      endTime: record.endTime ? new Date(record.endTime).toISOString() : null,
-      externalId: record.metadata?.id || null,
-      source: 'health_connect',
-      device: record.metadata?.device?.model || 'Wear OS Device',
-      quality: 'device_measured',
+    const ts = record.time || record.startTime || record.endTime;
+    const origin = record.metadata?.dataOrigin?.packageName || 'health_connect';
+    const recordId = record.metadata?.id || null;
+    const opts = {
+      sourceApp: origin,
+      deviceId: record.metadata?.device?.model || origin,
+      recordId,
+      startTime: record.startTime || ts,
+      endTime: record.endTime || ts,
+      metadata: {
+        dataOrigin: origin,
+        recordingMethod: record.metadata?.recordingMethod || null,
+      },
     };
+
+    switch (metricType) {
+      case 'steps':
+        return this._base('steps', record.count ?? 0, 'count', 'health_connect', ts, opts);
+      case 'distance':
+        return this._base('distance', record.distance?.inMeters ?? 0, 'm', 'health_connect', ts, opts);
+      case 'active_calories':
+      case 'total_calories':
+        return this._base(metricType, record.energy?.inKilocalories ?? 0, 'kcal', 'health_connect', ts, opts);
+      case 'heart_rate': {
+        const samples = record.samples || [];
+        if (!samples.length) return null;
+        return samples.map((s) =>
+          this._base('heart_rate', s.beatsPerMinute, 'bpm', 'health_connect', s.time || ts, opts)
+        );
+      }
+      case 'resting_heart_rate':
+        return this._base('resting_heart_rate', record.beatsPerMinute ?? 0, 'bpm', 'health_connect', ts, opts);
+      case 'hrv':
+        return this._base('hrv', record.heartRateVariabilityMillis ?? 0, 'ms', 'health_connect', ts, opts);
+      case 'spo2':
+        return this._base('spo2', record.percentage ?? 0, '%', 'health_connect', ts, opts);
+      case 'blood_pressure': {
+        const results = [];
+        if (record.systolic?.inMillimetersOfMercury) {
+          results.push(this._base('blood_pressure_systolic', record.systolic.inMillimetersOfMercury, 'mmHg', 'health_connect', ts, opts));
+        }
+        if (record.diastolic?.inMillimetersOfMercury) {
+          results.push(this._base('blood_pressure_diastolic', record.diastolic.inMillimetersOfMercury, 'mmHg', 'health_connect', ts, opts));
+        }
+        return results;
+      }
+      case 'sleep_duration': {
+        const st = new Date(record.startTime || ts);
+        const en = new Date(record.endTime || ts);
+        const mins = Math.max(0, Math.round((en.getTime() - st.getTime()) / 60000));
+        return this._base('sleep_duration', mins, 'min', 'health_connect', ts, {
+          ...opts,
+          metadata: {
+            ...opts.metadata,
+            title: record.title || null,
+            stages: Array.isArray(record.stages) ? record.stages : [],
+          },
+        });
+      }
+      case 'workout_duration': {
+        const st = new Date(record.startTime || ts);
+        const en = new Date(record.endTime || ts);
+        const mins = Math.max(1, Math.round((en.getTime() - st.getTime()) / 60000));
+        return this._base('workout_duration', mins, 'min', 'health_connect', ts, {
+          ...opts,
+          metadata: {
+            ...opts.metadata,
+            activity_type: String(record.exerciseType || 'workout'),
+            title: record.title || null,
+          },
+        });
+      }
+      case 'weight':
+        return this._base('weight', record.weight?.inKilograms ?? 0, 'kg', 'health_connect', ts, opts);
+      case 'height':
+        return this._base('height', (record.height?.inMeters ?? 0) * 100, 'cm', 'health_connect', ts, opts);
+      case 'body_fat':
+        return this._base('body_fat', record.percentage ?? 0, '%', 'health_connect', ts, opts);
+      case 'body_temperature':
+        return this._base('body_temperature', record.temperature?.inCelsius ?? 0, 'C', 'health_connect', ts, opts);
+      case 'blood_glucose':
+        return this._base('blood_glucose', record.level?.inMillimolesPerLiter ? record.level.inMillimolesPerLiter * 18.0182 : 0, 'mg/dL', 'health_connect', ts, opts);
+      case 'hydration':
+        return this._base('hydration', (record.volume?.inLiters ?? 0) * 1000, 'mL', 'health_connect', ts, opts);
+      case 'respiratory_rate':
+        return this._base('respiratory_rate', record.rate ?? 0, 'breaths/min', 'health_connect', ts, opts);
+      default:
+        return null;
+    }
   }
 
-  /**
-   * Normalizes direct BLE device measurement (e.g. Omron Blood Pressure)
-   */
-  normalizeDirectBP(systolic, diastolic, deviceId = 'omron-ble-cuff', userId = 'default') {
-    return {
-      userId,
-      metric: 'blood_pressure',
-      value: null,
-      unit: 'mmHg',
-      systolic: parseFloat(systolic),
-      diastolic: parseFloat(diastolic),
-      timestamp: new Date().toISOString(),
-      source: 'direct_bp_device',
-      device: deviceId,
-      quality: 'cuff_verified',
-    };
+  normalizeDirectBP(systolic, diastolic, deviceId = 'ble-cuff', _userId = 'default_user') {
+    const ts = new Date().toISOString();
+    return [
+      this._base('blood_pressure_systolic', systolic, 'mmHg', 'ble_device', ts, { deviceId }),
+      this._base('blood_pressure_diastolic', diastolic, 'mmHg', 'ble_device', ts, { deviceId }),
+    ];
   }
 }
 

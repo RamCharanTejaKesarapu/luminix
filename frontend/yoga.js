@@ -193,29 +193,37 @@ function renderYogaGrid(poses) {
         'Advanced': 'bg-[rgba(245,158,11,0.15)] text-amber-400 border-[rgba(245,158,11,0.3)]'
     };
 
-    const yogaVisuals = [
-        '/assets/toji zenan.jpeg',
-        '/assets/Toji Fushiguro.jpeg',
-        '/assets/_.jpeg',
-        '/assets/WHATD THEY TO DO HIM.jpeg',
-        '/assets/Toji (1).jpeg',
-        '/assets/media_1787652701397.jpg',
-        '/assets/Toji Fushiguro Hitting Gym.jpeg',
-        '/assets/Toji fushiguro (2).jpeg',
-        '/assets/_ (1).jpeg',
-        '/assets/media_1787652686705.jpg'
-    ];
+    const YOGA_POSE_ASSETS = {
+        'Downward Facing Dog': '/assets/yoga/downward-facing-dog.svg',
+        'Warrior I': '/assets/yoga/warrior-1.svg',
+        'Warrior II': '/assets/yoga/warrior-2.svg',
+        'Tree Pose': '/assets/yoga/tree-pose.svg',
+        'Cobra Pose': '/assets/yoga/cobra-pose.svg',
+        'Plank Pose': '/assets/yoga/plank-pose.svg',
+        'Triangle Pose': '/assets/yoga/triangle-pose.svg',
+        "Child's Pose": '/assets/yoga/childs-pose.svg',
+        'Bridge Pose': '/assets/yoga/bridge-pose.svg',
+        'Chair Pose': '/assets/yoga/chair-pose.svg',
+        'Pigeon Pose': '/assets/yoga/pigeon-pose.svg',
+        'Boat Pose': '/assets/yoga/boat-pose.svg',
+        'Camel Pose': '/assets/yoga/camel-pose.svg',
+        'Half Moon Pose': '/assets/yoga/half-moon-pose.svg',
+        'Seated Forward Fold': '/assets/yoga/seated-forward-fold.svg',
+        'Revolved Triangle': '/assets/yoga/revolved-triangle.svg',
+        'Corpse Pose': '/assets/yoga/corpse-pose.svg'
+    };
+    const yogaFallbackVisuals = Object.values(YOGA_POSE_ASSETS);
 
     grid.innerHTML = poses.map((p, i) => {
         const badgeClass = diffBadges[p.difficulty] || diffBadges['Beginner'];
         const criteria = YOGA_CRITERIA[p.name];
         const targetHold = criteria?.targetHold || 10;
-        const imgUrl = yogaVisuals[i % yogaVisuals.length];
+        const imgUrl = YOGA_POSE_ASSETS[p.name] || yogaFallbackVisuals[i % yogaFallbackVisuals.length];
 
         return `
         <div class="module-card overflow-hidden flex flex-col justify-between hover:shadow-lg transition-all duration-300">
             <div class="h-44 relative overflow-hidden bg-[rgba(14,19,26,0.9)] border-b border-[var(--border-subtle)]">
-                <img src="${imgUrl}" alt="Kinematic posture alignment visual for ${p.name} (${p.sanskrit || 'Yoga Asana'})" class="w-full h-full object-cover object-top hover:scale-105 transition-transform duration-500" />
+                <img src="${imgUrl}" alt="Kinematic posture alignment visual for ${p.name} (${p.sanskrit || 'Yoga Asana'})" class="w-full h-full object-cover object-center hover:scale-105 transition-transform duration-500" />
                 <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
                 <div class="absolute top-3 right-3">
                     <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border font-semibold ${badgeClass}">

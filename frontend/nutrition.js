@@ -286,7 +286,7 @@ window.renderBMIView = function(container) {
         </style>
 
         <!-- Hero Header -->
-        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/Toji fushiguro (2).jpeg') center/cover; background-blend-mode: multiply; background-position: center 25%;">
+        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/metabolic-matrix-hero.svg') center/cover; background-blend-mode: multiply; background-position: center center;">
             <div class="relative z-10">
                 <div class="hero-category-tag mb-2"><span class="w-2 h-2 rounded-full bg-[var(--vermilion)] inline-block shadow-[0_0_8px_var(--vermilion)] mr-1.5"></span> ${_t('nutrition.moduleTag', 'MODULE // METABOLIC INTELLIGENCE')}</div>
                 <h2 class="module-title-large">${_t('nutrition.bmi', 'BMI')} & <span class="text-vermilion font-display font-extrabold">${_t('nutrition.calculate', 'CALCULATOR.')}</span></h2>
@@ -861,7 +861,7 @@ window.renderFoodTrackerView = function(container) {
 
     container.innerHTML = `
         <!-- Hero Header -->
-        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/Toji Fushiguro (1).jpeg') center/cover; background-blend-mode: multiply; background-position: center 20%;">
+        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/food-tracker-hero.jpg') center/cover; background-blend-mode: multiply; background-position: center center;">
             <div class="relative z-10">
                 <div class="text-cyan mb-2" style="font-size: 0.65rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;">${_t('nutrition.moduleTag', 'MODULE // NUTRITION & FUEL')}</div>
                 <h2 style="font-family:var(--font-display);font-size:3rem;font-weight:800;text-transform:uppercase;line-height:1;margin-bottom:0.5rem">${_t('nutrition.food', 'Food')} <span class="text-yellow" style="font-size:0.5em; letter-spacing:0.1em;">${_t('nutrition.foodTracker', 'TRACKER')}</span></h2>
@@ -1525,7 +1525,7 @@ let selectedPlanDay = 1;
 function renderWeeklyPlannerTab(targetKcal) {
     return `
         <div class="space-y-6">
-            <div class="glass-card p-6 rounded-xl relative overflow-hidden" style="background: linear-gradient(90deg, var(--black-1) 50%, transparent), url('/assets/_ (1).jpeg') right center/cover; background-blend-mode: multiply;">
+            <div class="glass-card p-6 rounded-xl relative overflow-hidden" style="background: linear-gradient(90deg, var(--black-1) 50%, transparent), url('/assets/nutrition/weekly-planner-hero.jpg') right center/cover; background-blend-mode: multiply;">
                 <div class="flex flex-wrap items-center justify-between gap-4 relative z-10">
                     <div>
                         <h3 style="font-family:var(--font-display);font-size:1.25rem;font-weight:700;color:var(--white)">${_t('nutrition.aiWeeklySchedule', 'AI 7-DAY NUTRITION SCHEDULE')}</h3>

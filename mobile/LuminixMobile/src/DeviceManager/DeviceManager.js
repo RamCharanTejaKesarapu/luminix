@@ -1,66 +1,66 @@
-/**
- * Luminix Mobile Health Bridge — Device Manager
- * Manages direct Bluetooth Low Energy (BLE) peripheral pairings such as dedicated
- * Blood Pressure cuffs (Omron Evolv, Beurer BM) and chest strap HR monitors.
- * Architectural Reference: Section 6 & 11 (Dedicated BP Devices)
- */
-
+import AuthManager from '../Authentication/AuthManager';
 import HealthDataNormalizer from '../HealthDataNormalizer/HealthDataNormalizer';
-import LocalHealthDB from '../LocalHealthDatabase/LocalHealthDB';
+import HealthDataValidator from '../HealthDataValidator/HealthDataValidator';
+
+let BleManager = null;
+try {
+  BleManager = require('react-native-ble-plx').BleManager;
+} catch (_e) {
+  BleManager = null;
+}
 
 class DeviceManager {
   constructor() {
-    // Zero pre-seeded devices — only devices that physically pair via BLE are registered.
     this.pairedDevices = [];
+    this.bleManager = BleManager ? new BleManager() : null;
+  }
+
+  async fetchPairedDevicesFromBackend() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/connections`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) return this.pairedDevices;
+    const data = await res.json();
+    this.pairedDevices = data.connections || [];
+    return this.pairedDevices;
   }
 
   getPairedDevices() {
     return this.pairedDevices;
   }
 
-  /**
-   * Parses standard Bluetooth SIG Blood Pressure Characteristic (0x2A35)
-   */
   parseBloodPressureGATT(buffer) {
-    if (!buffer || buffer.length < 5) return null;
-
-    // Standard BLE Blood Pressure Measurement syntax
-    // Byte 0: Flags (Units: 0 = mmHg, 1 = kPa)
-    // Bytes 1-2: Systolic (SFLOAT)
-    // Bytes 3-4: Diastolic (SFLOAT)
-    const systolic = buffer[1] | (buffer[2] << 8);
-    const diastolic = buffer[3] | (buffer[4] << 8);
-
-    return { systolic, diastolic };
+    if (!buffer || buffer.length < 7) return null;
+    const flags = buffer[0];
+    const isKpa = (flags & 0x01) !== 0;
+    const sRaw = buffer[1] | (buffer[2] << 8);
+    const dRaw = buffer[3] | (buffer[4] << 8);
+    const kpaToMmHg = 7.50062;
+    const systolic = isKpa ? Math.round(sRaw * kpaToMmHg) : sRaw;
+    const diastolic = isKpa ? Math.round(dRaw * kpaToMmHg) : dRaw;
+    return { systolic, diastolic, timestamp: new Date().toISOString() };
   }
 
-  /**
-   * Ingests cuff-measured Blood Pressure directly from BLE device
-   */
-  async recordDirectBPMeasurement(systolic, diastolic, deviceId = 'omron_evolv_01') {
-    const normBP = HealthDataNormalizer.normalizeDirectBP(systolic, diastolic, deviceId);
-    await LocalHealthDB.enqueueRecords([normBP]);
-
-    let dev = this.pairedDevices.find((d) => d.id === deviceId);
-    if (!dev) {
-      // Auto-register device on first measurement
-      dev = {
-        id: deviceId,
-        name: `BLE BP Device (${deviceId})`,
-        type: 'direct_bp_device',
-        connectionType: 'BLE GATT (0x1810)',
-        status: 'paired',
-        lastMeasurement: null,
-      };
-      this.pairedDevices.push(dev);
+  async recordDirectBPMeasurement(systolic, diastolic, deviceId = 'ble-cuff') {
+    const normalized = HealthDataNormalizer.normalizeDirectBP(systolic, diastolic, deviceId, AuthManager.userId);
+    const { valid } = HealthDataValidator.filterValidRecords(normalized);
+    if (!valid.length) {
+      throw new Error('Blood pressure values failed physiological validation.');
     }
-    dev.lastMeasurement = {
-      systolic,
-      diastolic,
-      timestamp: normBP.timestamp,
-    };
-
-    return normBP;
+    const response = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync`, {
+      method: 'POST',
+      headers: AuthManager.getHeaders(),
+      body: JSON.stringify({
+        user_id: AuthManager.userId,
+        provider: 'health_connect',
+        samples: valid,
+        sync_mode: 'manual',
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.json();
   }
 }
 

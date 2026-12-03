@@ -1,34 +1,120 @@
-/**
- * Luminix Mobile Health Bridge — Cloud Wearable Provider Bridge (Fitbit & Garmin)
- * Coordinates OAuth readiness checks and incremental backend sync requests.
- * Requires FITBIT_CLIENT_ID/SECRET or Garmin Partner API credentials on the backend.
- */
-
 import AuthManager from '../Authentication/AuthManager';
 
 class ExternalProviderBridge {
   async getProviderStatus() {
-    const res = await fetch(
-      `${AuthManager.apiBaseUrl}/api/v1/automation/providers/oauth-status?user_id=${encodeURIComponent(AuthManager.userId || 'default')}`,
-      { headers: AuthManager.getHeaders() }
-    );
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/providers`, {
+      headers: AuthManager.getHeaders(),
+    });
     if (!res.ok) {
-      throw new Error(`Provider status error: HTTP ${res.status}`);
+      throw new Error(`Providers check failed (HTTP ${res.status})`);
     }
-    return await res.json();
+    return res.json();
   }
 
-  async syncProvider(provider, samples = [], cursorToken = null) {
-    const res = await fetch(`${AuthManager.apiBaseUrl}/api/v1/automation/sync/${encodeURIComponent(provider)}`, {
+  async getConnections() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/connections`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Connections fetch failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async registerConnection({ provider, deviceName, deviceId = null, deviceType = 'smartwatch', platform = null }) {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/connections`, {
       method: 'POST',
       headers: AuthManager.getHeaders(),
       body: JSON.stringify({
-        userId: AuthManager.userId || 'default',
-        cursor_token: cursorToken,
-        samples,
+        user_id: AuthManager.userId,
+        provider,
+        device_name: deviceName,
+        device_id: deviceId,
+        device_type: deviceType,
+        platform,
       }),
     });
-    return await res.json();
+    if (!res.ok) throw new Error(`Register connection failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async disconnectConnection(connectionId) {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/connections/${connectionId}`, {
+      method: 'DELETE',
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Disconnect failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async getFitbitAuthorizeUrl() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/oauth/fitbit/authorize`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Fitbit OAuth check failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async getGarminStatus() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/oauth/garmin/status`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Garmin status check failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async getHealthSummary() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/summary`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Summary fetch failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async getSyncStatus() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync/status`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Sync status failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async getSyncHistory(limit = 20) {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync/history?limit=${limit}`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Sync history failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async exportMyHealthData() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/data/export`, {
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Data export failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async eraseMyHealthData() {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/data?confirm_erase=true`, {
+      method: 'DELETE',
+      headers: AuthManager.getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Data erasure failed (HTTP ${res.status})`);
+    return res.json();
+  }
+
+  async syncProvider(provider, samples = [], cursorToken = null) {
+    const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync`, {
+      method: 'POST',
+      headers: AuthManager.getHeaders(),
+      body: JSON.stringify({
+        user_id: AuthManager.userId,
+        provider,
+        samples,
+        cursor_token: cursorToken,
+      }),
+    });
+    if (!res.ok) throw new Error(`Sync failed for ${provider}: ${res.status}`);
+    return res.json();
   }
 }
 

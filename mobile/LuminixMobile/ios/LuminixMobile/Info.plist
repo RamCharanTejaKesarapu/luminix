@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Luminix Health Bridge</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>NSHealthShareUsageDescription</key>
+    <string>Luminix reads your Apple Health metrics (activity, heart rate, HRV, sleep, and body composition) solely to synchronize your personal wellness dashboard and Luna AI guidance. You choose which categories to share and can revoke access at any time.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>Luminix does not modify existing Apple Health data unless you explicitly save a Luminix workout session.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Luminix uses Bluetooth Low Energy strictly to discover supported heart-rate wearables you choose to pair.</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>fetch</string>
+        <string>processing</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>com.luminixmobile.healthsync</string>
+    </array>
+</dict>
+</plist>

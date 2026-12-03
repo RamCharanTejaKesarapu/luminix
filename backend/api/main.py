@@ -38,7 +38,9 @@ from database.firebase_admin_service import (  # noqa: E402
 )
 from api.auth_routes import get_current_user, get_optional_user, router as auth_router  # noqa: E402
 from api.health_routes import router as health_router  # noqa: E402
+from api.health_bridge_routes import router as health_bridge_router  # noqa: E402
 from api.automation_routes import router as automation_router  # noqa: E402
+from health_bridge import HealthAnalyticsService  # noqa: E402
 from automation.scheduler import get_scheduler  # noqa: E402
 from auth.firewall import SecurityFirewallMiddleware, firewall  # noqa: E402
 from auth.oauth import google_configured, github_configured  # noqa: E402
@@ -200,6 +202,7 @@ if IMAGES_DIR.exists():
     app.mount("/images", StaticFiles(directory=str(IMAGES_DIR)), name="images")
 app.include_router(auth_router)
 app.include_router(health_router)
+app.include_router(health_bridge_router)
 app.include_router(automation_router)
 
 
@@ -845,11 +848,52 @@ class LunaChatRequest(BaseModel):
     locale: Optional[str] = Field("en-US", max_length=20)
     user_context: Optional[Dict[str, Any]] = None
 
+def _flatten_health_context_scalars(health_ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Flatten controlled Health Bridge summary fields to safe scalars for Luna Gemini context."""
+    scalars: Dict[str, Any] = {}
+    if not health_ctx:
+        return scalars
+    has_data = bool(health_ctx.get("has_synchronized_health_data"))
+    scalars["health_bridge_has_data"] = has_data
+    act = health_ctx.get("activity_snapshot") or {}
+    heart = health_ctx.get("heart_snapshot") or {}
+    slp = health_ctx.get("sleep_intelligence") or {}
+    if act.get("steps") is not None:
+        scalars["health_bridge_steps"] = f"{act['steps']} count"
+    if heart.get("latest_hr_bpm") is not None:
+        scalars["health_bridge_latest_hr"] = f"{heart['latest_hr_bpm']} bpm"
+    if heart.get("resting_hr_bpm") is not None:
+        scalars["health_bridge_rhr"] = f"{heart['resting_hr_bpm']} bpm"
+    if heart.get("hrv_ms") is not None:
+        scalars["health_bridge_hrv"] = f"{heart['hrv_ms']} ms"
+    if heart.get("spo2_pct") is not None:
+        scalars["health_bridge_spo2"] = f"{heart['spo2_pct']}%"
+    if slp.get("latest_duration_min") is not None:
+        scalars["health_bridge_sleep_min"] = f"{slp['latest_duration_min']} min"
+    if health_ctx.get("ai_safety_guardrail"):
+        scalars["health_bridge_scope"] = "Informational wellness guidance only; not medical diagnosis."
+    return scalars
+
+
 @app.post("/v1/luna/chat")
-def luna_chat(req: LunaChatRequest) -> Dict[str, Any]:
+def luna_chat(
+    req: LunaChatRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
     """Luna AI chat endpoint — uses Gemini when available, falls back to rule-based."""
     msg = req.message.strip()
     key = (req.apiKey and req.apiKey.strip()) or os.getenv("GEMINI_API_KEY")
+
+    merged_context: Dict[str, Any] = dict(req.user_context or {})
+    health_ctx: Optional[Dict[str, Any]] = None
+    if current_user and current_user.get("id"):
+        try:
+            health_ctx = HealthAnalyticsService.build_luna_health_context(str(current_user["id"]))
+            merged_context.update(_flatten_health_context_scalars(health_ctx))
+        except Exception:
+            health_ctx = None
+
+    has_attached = bool(health_ctx and health_ctx.get("has_synchronized_health_data"))
 
     # Try Gemini first with specialized health and nutrition intelligence
     if key:
@@ -857,22 +901,31 @@ def luna_chat(req: LunaChatRequest) -> Dict[str, Any]:
             from analysis_module.gemini_integration import luna_chat_gemini
             reply = luna_chat_gemini(
                 msg,
-                req.user_context,
+                merged_context or None,
                 language=req.language or "en",
                 locale=req.locale or "en-US",
                 api_key=key,
             )
             if reply:
-                return {"reply": reply, "source": "gemini", "model": os.getenv("GEMINI_MODEL", "gemini-3.6-flash")}
+                return {
+                    "reply": reply,
+                    "source": "gemini",
+                    "model": os.getenv("GEMINI_MODEL", "gemini-3.6-flash"),
+                    "health_context_attached": has_attached,
+                }
         except Exception:
             pass
 
     # Rule-based fallback
-    reply = _luna_fallback(msg.lower(), req.language or "en")
-    return {"reply": reply, "source": "built-in"}
+    reply = _luna_fallback(msg.lower(), req.language or "en", health_context=health_ctx)
+    return {
+        "reply": reply,
+        "source": "built-in",
+        "health_context_attached": has_attached,
+    }
 
 
-def _luna_fallback(msg: str, language: str = "en") -> str:
+def _luna_fallback(msg: str, language: str = "en", health_context: Optional[Dict[str, Any]] = None) -> str:
     """Rule-based Luna responses for common health questions with multi-language fallback."""
     LUNA_FALLBACKS = {
         "te": "నమస్కారం! నేను లూనా, మీ ఆర్టిఫిషియల్ ఇంటెలిజెన్స్ ఆరోగ్య మరియు బయోమెకానిక్స్ సహాయకురాలిని. ఫిట్‌నెస్, న్యూట్రిషన్, యోగా మరియు భంగిమ విశ్లేషణలో నేను మీకు సహాయం చేయగలను.",
@@ -915,7 +968,32 @@ def _luna_fallback(msg: str, language: str = "en") -> str:
         return "For muscle gain: eat 10-15% above TDEE, train 4-5x/week with progressive overload, sleep 7-9 hours, and eat 1.8-2.2g protein/kg. Focus on compound movements — squat, deadlift, bench, row, overhead press."
     if any(w in msg for w in ["posture", "back pain", "spine"]):
         return "Good posture: ears over shoulders, shoulders over hips. For back pain: strengthen core with planks, bird-dogs, and bridges. Use our Live Pose Detection to check your alignment in real-time with instant feedback!"
-    if any(w in msg for w in ["sleep", "rest", "recovery"]):
+    if any(w in msg for w in ["sleep", "rest", "recovery", "step", "heart", "hrv", "wearable", "sync", "spo2"]):
+        if health_context and health_context.get("has_synchronized_health_data"):
+            act = health_context.get("activity_snapshot") or {}
+            heart = health_context.get("heart_snapshot") or {}
+            slp = health_context.get("sleep_intelligence") or {}
+            parts = []
+            if act.get("steps") is not None:
+                parts.append(f"Steps: {act['steps']}")
+            if heart.get("resting_hr_bpm") is not None:
+                parts.append(f"Resting HR: {heart['resting_hr_bpm']} bpm")
+            if heart.get("hrv_ms") is not None:
+                parts.append(f"HRV: {heart['hrv_ms']} ms")
+            if slp.get("latest_duration_min") is not None:
+                parts.append(f"Sleep: {slp['latest_duration_min']} min")
+            if parts:
+                return (
+                    f"Based on your latest genuine records synced via Luminix Health Bridge "
+                    f"({'; '.join(parts)}), prioritize steady hydration, consistent sleep timing, and gradual progression. "
+                    f"Informational wellness insight only — not medical advice or clinical diagnosis."
+                )
+        if any(w in msg for w in ["wearable", "sync", "hrv", "spo2", "step", "heart"]):
+            return (
+                "No synced wearable or phone health records are available yet for your account. "
+                "Connect Android Health Connect, Apple HealthKit, Fitbit, or Garmin in the Connect Hub to ground insights in your real data. "
+                "Informational wellness guidance only — not medical diagnosis."
+            )
         return "Recovery is when growth happens! Aim for 7-9 hours of quality sleep. Keep room cool (65-68°F), avoid screens 1hr before bed, and maintain consistent sleep/wake times. Schedule rest days between intense sessions."
     if any(w in msg for w in ["warm up", "cool down", "injury"]):
         return "Always warm up 5-10 minutes before exercise: light cardio + dynamic stretches. Cool down with static stretches for 5 minutes. This reduces injury risk by up to 50%. Our Live Pose tracker alerts you to risky positions!"
@@ -1760,7 +1838,7 @@ def submit_creator_donation(
     request: Request,
 ) -> Dict[str, Any]:
     """
-    Submits a donation pledge and note to creator Ram Charan Teja.
+    Submits a donation pledge and note to creator Luno.
     Strictly caps notifications to maximum 5 per user/IP per 24 hours.
     Sends an immediate email notification to luno97802@gmail.com
     and records the record into local SQLite and Cloud Firestore.
@@ -1777,7 +1855,7 @@ def submit_creator_donation(
     if not allowed:
         raise HTTPException(
             status_code=429,
-            detail="Daily limit reached: You can send at most 5 messages/pledges per day to Ram Charan Teja. Thank you so much for your support!"
+            detail="Daily limit reached: You can send at most 5 messages/pledges per day to Luno. Thank you so much for your support!"
         )
 
     # 2. Record donation in SQLite
@@ -1806,7 +1884,7 @@ def submit_creator_donation(
     except Exception:
         pass
 
-    # 4. Dispatch notification email to Ram Charan Teja (luno97802@gmail.com)
+    # 4. Dispatch notification email to Luno (luno97802@gmail.com)
     email_sent, email_status = send_donation_notification_email(
         donor_name=req.name.strip(),
         donor_email=email_val,
@@ -1820,7 +1898,7 @@ def submit_creator_donation(
 
     return {
         "status": "success",
-        "message": f"Thank you, {req.name.strip()}! Your contribution and message have been delivered to Ram Charan Teja.",
+        "message": f"Thank you, {req.name.strip()}! Your contribution and message have been delivered to Luno.",
         "email_notified": email_sent,
         "email_status": email_status,
         "remaining_today": remaining_today,

@@ -1,21 +1,23 @@
 {
-  "name": "luminix-mobile-bridge",
-  "version": "1.0.0",
-  "description": "Luminix Mobile Health Data Bridge - React Native iOS & Android Bridge for HealthKit, Health Connect, and Direct BLE Devices",
-  "main": "index.js",
+  "name": "LuminixMobile",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Luminix Universal Health Data Bridge Mobile Companion (Android Health Connect + Apple HealthKit + Wearables)",
   "scripts": {
-    "start": "react-native start",
     "android": "react-native run-android",
-    "ios": "react-native run-ios"
+    "ios": "react-native run-ios",
+    "start": "react-native start",
+    "test": "jest",
+    "syntax-check": "node --check App.js && find src -name '*.js' -exec node --check {} +"
   },
   "dependencies": {
+    "@react-native-async-storage/async-storage": "^1.23.1",
+    "@react-native-community/netinfo": "^11.3.1",
     "react": "18.2.0",
     "react-native": "0.73.4",
-    "react-native-health": "^1.14.0",
-    "react-native-health-connect": "^1.2.1",
     "react-native-ble-plx": "^3.1.2",
-    "@react-native-async-storage/async-storage": "^1.21.0"
-  },
-  "author": "Luminix Medical Engineering",
-  "license": "UNLICENSED"
+    "react-native-health": "^1.19.0",
+    "react-native-health-connect": "^2.1.2",
+    "react-native-keychain": "^8.2.0"
+  }
 }

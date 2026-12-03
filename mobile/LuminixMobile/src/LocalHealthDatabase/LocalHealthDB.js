@@ -1,98 +1,87 @@
-/**
- * Luminix Mobile Health Bridge — Local Health Database
- * Provides offline-first persistence for health samples, managing unsynced queues
- * and sync watermarks.
- */
-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const UNSYNCED_RECORDS_KEY = '@luminix_unsynced_health_records';
-const LAST_SYNC_WATERMARK_KEY = '@luminix_last_sync_timestamp';
-const CHANGES_TOKEN_KEY = '@luminix_changes_token';
-const PENDING_DELETIONS_KEY = '@luminix_pending_deletions';
-const RETRY_STATE_KEY = '@luminix_sync_retry_state';
+const QUEUE_KEY = 'luminix_health_queue_v2';
+const SYNC_WATERMARK_KEY = 'luminix_last_sync_watermark_v2';
+const CHANGES_TOKEN_KEY = 'luminix_hc_changes_token_v2';
+const DELETION_QUEUE_KEY = 'luminix_health_deletions_v2';
+const RETRY_STATE_KEY = 'luminix_sync_retry_state_v2';
 
 class LocalHealthDB {
-  /**
-   * Enqueues validated records for cloud synchronization.
-   */
   async enqueueRecords(records) {
-    if (!records || records.length === 0) return;
-    try {
-      const existingRaw = await AsyncStorage.getItem(UNSYNCED_RECORDS_KEY);
-      const queue = existingRaw ? JSON.parse(existingRaw) : [];
-      queue.push(...records);
-
-      // Keep max 5000 items in offline cache
-      const capped = queue.slice(-5000);
-      await AsyncStorage.setItem(UNSYNCED_RECORDS_KEY, JSON.stringify(capped));
-    } catch (e) {
-      console.warn('[LocalHealthDB] enqueueRecords error:', e);
-    }
-  }
-
-  /**
-   * Retrieves pending unsynced records up to limit.
-   */
-  async getUnsyncedRecords(limit = 100) {
-    try {
-      const raw = await AsyncStorage.getItem(UNSYNCED_RECORDS_KEY);
-      if (!raw) return [];
-      const queue = JSON.parse(raw);
-      return queue.slice(0, limit);
-    } catch (e) {
-      return [];
-    }
-  }
-
-  /**
-   * Acknowledges successfully synced records and marks watermark.
-   */
-  async acknowledgeSynced(count, syncWatermark) {
-    try {
-      const raw = await AsyncStorage.getItem(UNSYNCED_RECORDS_KEY);
-      if (!raw) return;
-      const queue = JSON.parse(raw);
-      const remaining = queue.slice(count);
-      await AsyncStorage.setItem(UNSYNCED_RECORDS_KEY, JSON.stringify(remaining));
-
-      if (syncWatermark) {
-        await AsyncStorage.setItem(LAST_SYNC_WATERMARK_KEY, syncWatermark);
+    if (!Array.isArray(records) || !records.length) return 0;
+    const existingRaw = await AsyncStorage.getItem(QUEUE_KEY);
+    const existing = existingRaw ? JSON.parse(existingRaw) : [];
+    const seen = new Set(existing.map((r) => `${r.metric_type}:${r.timestamp}:${r.source}`));
+    const merged = [...existing];
+    for (const r of records) {
+      const key = `${r.metric_type}:${r.timestamp}:${r.source}`;
+      if (!seen.has(key)) {
+        merged.push(r);
+        seen.add(key);
       }
-    } catch (e) {
-      console.warn('[LocalHealthDB] acknowledgeSynced error:', e);
+    }
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(merged.slice(-1500)));
+    return merged.length;
+  }
+
+  async getUnsyncedRecords(limit = 150) {
+    const raw = await AsyncStorage.getItem(QUEUE_KEY);
+    const queue = raw ? JSON.parse(raw) : [];
+    return queue.slice(0, limit);
+  }
+
+  async getQueueStats() {
+    const [raw, delRaw, watermark, retry] = await Promise.all([
+      AsyncStorage.getItem(QUEUE_KEY),
+      AsyncStorage.getItem(DELETION_QUEUE_KEY),
+      AsyncStorage.getItem(SYNC_WATERMARK_KEY),
+      this.getRetryState(),
+    ]);
+    return {
+      queuedCount: raw ? JSON.parse(raw).length : 0,
+      pendingDeletionsCount: delRaw ? JSON.parse(delRaw).length : 0,
+      lastWatermark: watermark,
+      retryState: retry,
+    };
+  }
+
+  async acknowledgeSynced(count, syncWatermark) {
+    const raw = await AsyncStorage.getItem(QUEUE_KEY);
+    const queue = raw ? JSON.parse(raw) : [];
+    const remaining = queue.slice(count);
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+    if (syncWatermark) {
+      await AsyncStorage.setItem(SYNC_WATERMARK_KEY, syncWatermark);
     }
   }
 
   async getLastSyncWatermark() {
-    return await AsyncStorage.getItem(LAST_SYNC_WATERMARK_KEY);
+    return AsyncStorage.getItem(SYNC_WATERMARK_KEY);
   }
 
   async saveChangesToken(token) {
-    if (token) {
-      await AsyncStorage.setItem(CHANGES_TOKEN_KEY, token);
-    }
+    if (token) await AsyncStorage.setItem(CHANGES_TOKEN_KEY, token);
   }
 
   async getChangesToken() {
-    return await AsyncStorage.getItem(CHANGES_TOKEN_KEY);
+    return AsyncStorage.getItem(CHANGES_TOKEN_KEY);
   }
 
   async enqueueDeletions(deletedIds) {
-    if (!deletedIds || deletedIds.length === 0) return;
-    const raw = await AsyncStorage.getItem(PENDING_DELETIONS_KEY);
-    const current = raw ? JSON.parse(raw) : [];
-    const merged = Array.from(new Set([...current, ...deletedIds]));
-    await AsyncStorage.setItem(PENDING_DELETIONS_KEY, JSON.stringify(merged));
+    if (!deletedIds || !deletedIds.length) return;
+    const raw = await AsyncStorage.getItem(DELETION_QUEUE_KEY);
+    const queue = raw ? JSON.parse(raw) : [];
+    const merged = Array.from(new Set([...queue, ...deletedIds]));
+    await AsyncStorage.setItem(DELETION_QUEUE_KEY, JSON.stringify(merged));
   }
 
   async getPendingDeletions() {
-    const raw = await AsyncStorage.getItem(PENDING_DELETIONS_KEY);
+    const raw = await AsyncStorage.getItem(DELETION_QUEUE_KEY);
     return raw ? JSON.parse(raw) : [];
   }
 
   async clearPendingDeletions() {
-    await AsyncStorage.removeItem(PENDING_DELETIONS_KEY);
+    await AsyncStorage.setItem(DELETION_QUEUE_KEY, JSON.stringify([]));
   }
 
   async saveRetryState(state) {
@@ -101,7 +90,11 @@ class LocalHealthDB {
 
   async getRetryState() {
     const raw = await AsyncStorage.getItem(RETRY_STATE_KEY);
-    return raw ? JSON.parse(raw) : { attempts: 0, nextRetryAt: null, halted: false };
+    return raw ? JSON.parse(raw) : { attempts: 0, nextRetryAt: 0 };
+  }
+
+  async clearLocalCache() {
+    await AsyncStorage.multiRemove([QUEUE_KEY, SYNC_WATERMARK_KEY, CHANGES_TOKEN_KEY, DELETION_QUEUE_KEY, RETRY_STATE_KEY]);
   }
 }
 

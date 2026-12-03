@@ -3256,7 +3256,7 @@ select option {
     inset: -5%;
     width: 110%;
     height: 110%;
-    background-image: url('/assets/chaos_eyes_bg.jpg');
+    background-image: url('/assets/auth/quantum-sync-bg.svg');
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;

@@ -1,14 +1,8 @@
-/**
- * Luminix Mobile Health Bridge — Unified Health Data Reader
- * Abstracted unified reader coordinating platform adapters (iOS / Android),
- * normalization, and validation.
- */
-
 import { Platform } from 'react-native';
-import HealthKitAdapter from '../HealthKitAdapter/HealthKitAdapter';
 import HealthConnectAdapter from '../HealthConnectAdapter/HealthConnectAdapter';
 import HealthDataNormalizer from '../HealthDataNormalizer/HealthDataNormalizer';
-import HealthDataValidator from '../HealthDataValidator/HealthDataValidator';
+import HealthKitAdapter from '../HealthKitAdapter/HealthKitAdapter';
+import PermissionManager from '../HealthPermissions/PermissionManager';
 
 class HealthDataReader {
   constructor() {
@@ -21,99 +15,175 @@ class HealthDataReader {
     return null;
   }
 
-  /**
-   * Reads incremental vitals, sleep, and HRV since last sync watermark.
-   */
-  async readAllCurrentVitals(userId = 'default', sinceTimestamp = null) {
-    const records = [];
-    const sinceDate = sinceTimestamp ? new Date(sinceTimestamp) : new Date(Date.now() - 15 * 60000);
+  async readAllCurrentVitals(userId = 'default_user', sinceTimestamp = null) {
+    const adapter = this.getAdapter();
+    if (!adapter) return [];
+
+    const startTime = sinceTimestamp || new Date(Date.now() - 86400000).toISOString();
+    const endTime = new Date().toISOString();
+    const categories = PermissionManager.categoryState || {};
+    const normalized = [];
+
+    const pushNormalized = (item) => {
+      if (!item) return;
+      if (Array.isArray(item)) {
+        item.forEach((sub) => {
+          if (sub) normalized.push(sub);
+        });
+      } else {
+        normalized.push(item);
+      }
+    };
 
     try {
       if (this.platform === 'ios') {
-        // Read iOS HealthKit
-        const hrSamples = await HealthKitAdapter.getHeartRateSamples(sinceDate, 20);
-        if (hrSamples && hrSamples.length > 0) {
-          const normHR = HealthDataNormalizer.normalizeHealthKitSample(hrSamples[0], 'heart_rate', userId);
-          if (normHR) records.push(normHR);
+        if (!adapter.isInitialized) return [];
+        const queries = [];
+        if (categories.activity !== false) {
+          queries.push(
+            adapter.getStepCount(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'steps', userId)))
+            ),
+            adapter.getDistanceSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'distance', userId)))
+            ),
+            adapter.getActiveCaloriesSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'active_calories', userId)))
+            ),
+            adapter.getWorkouts(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'workout_duration', userId)))
+            )
+          );
         }
-
-        const rhrSamples = await HealthKitAdapter.getRestingHeartRateSamples(sinceDate, 7);
-        if (rhrSamples && rhrSamples.length > 0) {
-          const normRHR = HealthDataNormalizer.normalizeHealthKitSample(rhrSamples[0], 'resting_heart_rate', userId);
-          if (normRHR) records.push(normRHR);
+        if (categories.heart !== false) {
+          queries.push(
+            adapter.getHeartRateSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'heart_rate', userId)))
+            ),
+            adapter.getRestingHeartRateSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'resting_heart_rate', userId)))
+            ),
+            adapter.getHrvSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'hrv', userId)))
+            ),
+            adapter.getOxygenSaturationSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'spo2', userId)))
+            ),
+            adapter.getLatestBloodPressure(startTime).then((rows) =>
+              rows.forEach((r) => {
+                pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'blood_pressure_systolic', userId));
+                pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'blood_pressure_diastolic', userId));
+              })
+            )
+          );
         }
-
-        const hrvSamples = await HealthKitAdapter.getHrvSamples(sinceDate, 10);
-        if (hrvSamples && hrvSamples.length > 0) {
-          const normHRV = HealthDataNormalizer.normalizeHealthKitSample(hrvSamples[0], 'hrv', userId);
-          if (normHRV) records.push(normHRV);
+        if (categories.sleep !== false) {
+          queries.push(
+            adapter.getSleepSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'sleep_duration', userId)))
+            )
+          );
         }
-
-        const sleepSamples = await HealthKitAdapter.getSleepSamples(sinceDate, 10);
-        for (const sl of sleepSamples || []) {
-          const normSleep = HealthDataNormalizer.normalizeHealthKitSample(sl, 'sleep_duration', userId);
-          if (normSleep) records.push(normSleep);
+        if (categories.body !== false) {
+          queries.push(
+            adapter.getWeightSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'weight', userId)))
+            ),
+            adapter.getBodyTemperatureSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'body_temperature', userId)))
+            ),
+            adapter.getRespiratoryRateSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'respiratory_rate', userId)))
+            )
+          );
         }
-
-        const steps = await HealthKitAdapter.getStepCount();
-        const normSteps = HealthDataNormalizer.normalizeHealthKitSample({ value: steps }, 'steps', userId);
-        if (normSteps) records.push(normSteps);
-
-        const spo2Samples = await HealthKitAdapter.getOxygenSaturationSamples();
-        if (spo2Samples && spo2Samples.length > 0) {
-          const normSpo2 = HealthDataNormalizer.normalizeHealthKitSample(spo2Samples[0], 'spo2', userId);
-          if (normSpo2) records.push(normSpo2);
+        if (categories.other) {
+          queries.push(
+            adapter.getBloodGlucoseSamples(startTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthKitSample(r, 'blood_glucose', userId)))
+            )
+          );
         }
-
-        const tempSamples = await HealthKitAdapter.getBodyTemperatureSamples();
-        if (tempSamples && tempSamples.length > 0) {
-          const normTemp = HealthDataNormalizer.normalizeHealthKitSample(tempSamples[0], 'body_temperature', userId);
-          if (normTemp) records.push(normTemp);
-        }
-
-        const bpSample = await HealthKitAdapter.getLatestBloodPressure();
-        if (bpSample) {
-          const normBP = HealthDataNormalizer.normalizeHealthKitSample(bpSample, 'blood_pressure', userId);
-          if (normBP) records.push(normBP);
-        }
+        await Promise.all(queries);
       } else if (this.platform === 'android') {
-        // Read Android Health Connect
-        const hrRecords = await HealthConnectAdapter.readHeartRate();
-        if (hrRecords && hrRecords.length > 0) {
-          const normHR = HealthDataNormalizer.normalizeHealthConnectRecord(hrRecords[hrRecords.length - 1], 'heart_rate', userId);
-          if (normHR) records.push(normHR);
+        if (!adapter.isInitialized) return [];
+        const timeRange = { operator: 'between', startTime, endTime };
+        const queries = [];
+        if (categories.activity !== false) {
+          queries.push(
+            adapter.readSteps(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'steps', userId)))
+            ),
+            adapter.readDistance(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'distance', userId)))
+            ),
+            adapter.readActiveCalories(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'active_calories', userId)))
+            ),
+            adapter.readExerciseSessions(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'workout_duration', userId)))
+            )
+          );
         }
-
-        const hrvRecords = await HealthConnectAdapter.readHeartRateVariability(sinceDate.toISOString());
-        if (hrvRecords && hrvRecords.length > 0) {
-          const normHRV = HealthDataNormalizer.normalizeHealthConnectRecord(hrvRecords[hrvRecords.length - 1], 'hrv', userId);
-          if (normHRV) records.push(normHRV);
+        if (categories.heart !== false) {
+          queries.push(
+            adapter.readHeartRate(timeRange).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'heart_rate', userId)))
+            ),
+            adapter.readRestingHeartRate(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'resting_heart_rate', userId)))
+            ),
+            adapter.readHeartRateVariability(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'hrv', userId)))
+            ),
+            adapter.readOxygenSaturation(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'spo2', userId)))
+            ),
+            adapter.readBloodPressure(timeRange).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'blood_pressure', userId)))
+            )
+          );
         }
-
-        const sleepRecords = await HealthConnectAdapter.readSleepSessions(sinceDate.toISOString());
-        for (const sl of sleepRecords || []) {
-          const normSleep = HealthDataNormalizer.normalizeHealthConnectRecord(sl, 'sleep_duration', userId);
-          if (normSleep) records.push(normSleep);
+        if (categories.sleep !== false) {
+          queries.push(
+            adapter.readSleepSessions(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'sleep_duration', userId)))
+            )
+          );
         }
-
-        const stepsRecords = await HealthConnectAdapter.readSteps();
-        if (stepsRecords && stepsRecords.length > 0) {
-          const totalSteps = stepsRecords.reduce((acc, curr) => acc + (curr.count || 0), 0);
-          const normSteps = HealthDataNormalizer.normalizeHealthConnectRecord({ count: totalSteps }, 'steps', userId);
-          if (normSteps) records.push(normSteps);
+        if (categories.body !== false) {
+          queries.push(
+            adapter.readWeight(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'weight', userId)))
+            ),
+            adapter.readBodyFat(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'body_fat', userId)))
+            ),
+            adapter.readBodyTemperature(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'body_temperature', userId)))
+            ),
+            adapter.readRespiratoryRate(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'respiratory_rate', userId)))
+            )
+          );
         }
-
-        const bpRecords = await HealthConnectAdapter.readBloodPressure();
-        if (bpRecords && bpRecords.length > 0) {
-          const normBP = HealthDataNormalizer.normalizeHealthConnectRecord(bpRecords[bpRecords.length - 1], 'blood_pressure', userId);
-          if (normBP) records.push(normBP);
+        if (categories.other) {
+          queries.push(
+            adapter.readBloodGlucose(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'blood_glucose', userId)))
+            ),
+            adapter.readHydration(startTime, endTime).then((rows) =>
+              rows.forEach((r) => pushNormalized(HealthDataNormalizer.normalizeHealthConnectRecord(r, 'hydration', userId)))
+            )
+          );
         }
+        await Promise.all(queries);
       }
-    } catch (err) {
-      console.warn('[HealthDataReader] readAllCurrentVitals error:', err);
+    } catch (e) {
+      console.error('HealthDataReader error:', e);
     }
 
-    return HealthDataValidator.filterValidRecords(records);
+    return normalized;
   }
 }
 

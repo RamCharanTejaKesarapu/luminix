@@ -177,7 +177,7 @@ def send_donation_notification_email(
     client_ip: str = "127.0.0.1",
 ) -> tuple[bool, str]:
     """
-    Sends an immediate donation notification email to Ram Charan Teja (luno97802@gmail.com).
+    Sends an immediate donation notification email to Luno (luno97802@gmail.com).
     Uses SendGrid or SMTP (Gmail TLS) if configured, with resilient logging fallback.
     """
     to_email = "luno97802@gmail.com"
@@ -239,7 +239,7 @@ https://luminix-a0363.firebaseapp.com
                 <div style="font-size: 14px; font-style: italic; color: #e5e7eb; line-height: 1.5;">"{html_note}"</div>
             </div>
             <div style="text-align: center; margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 12px; color: #6b7280; font-family: monospace;">
-                Luminix Autonomous AI Health &amp; Biomechanical Sanctuary • Ram Charan Teja
+                Luminix Autonomous AI Health &amp; Biomechanical Sanctuary • Luno
             </div>
         </div>
     </div>

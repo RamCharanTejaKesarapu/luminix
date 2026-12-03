@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200" width="800" height="200">
+  <defs>
+    <linearGradient id="qBg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#05070a"/>
+      <stop offset="50%" stop-color="#111824"/>
+      <stop offset="100%" stop-color="#05070a"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="200" fill="url(#qBg)"/>
+  <g stroke="rgba(223,231,224,0.06)" stroke-width="1">
+    <line x1="0" y1="50" x2="800" y2="50"/><line x1="0" y1="100" x2="800" y2="100"/><line x1="0" y1="150" x2="800" y2="150"/>
+    <line x1="200" y1="0" x2="200" y2="200"/><line x1="400" y1="0" x2="400" y2="200"/><line x1="600" y1="0" x2="600" y2="200"/>
+  </g>
+  <polyline points="20,108 160,108 195,58 222,152 252,40 282,148 310,82 340,108 460,108 492,68 518,136 548,54 578,128 606,108 780,108"
+            fill="none" stroke="#e0231c" stroke-width="3"/>
+  <polyline points="20,114 200,114 240,86 276,138 312,68 348,114 500,114 536,84 572,134 610,114 780,114"
+            fill="none" stroke="#00D9FF" stroke-width="2" opacity="0.85"/>
+  <circle cx="400" cy="100" r="34" fill="none" stroke="#c9a24a" stroke-width="2" stroke-dasharray="6 4"/>
+  <polygon points="400,76 414,100 400,124 386,100" fill="#00D9FF" opacity="0.9"/>
+</svg>

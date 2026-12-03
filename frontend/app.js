@@ -745,10 +745,10 @@ const SEARCH_INDEX = [
     { id: 'yo-triangle', title: 'Trikonasana (Triangle Pose)', category: 'Yoga Asanas', desc: 'Lateral torso elongation and pelvic alignment', view: 'yoga', target: 'triangle' },
     { id: 'yo-bridge', title: 'Setu Bandhasana (Bridge Pose)', category: 'Yoga Asanas', desc: 'Glute bridge pelvic elevation and chest opening', view: 'yoga', target: 'bridge' },
     // Creator & Dossier
-    { id: 'cr-story', title: 'Creator Dossier: Ram Charan Teja', category: 'Creator', desc: 'The story and vision behind Luminix (@LUNO895)', action: () => window.openCreatorModal('story') },
+    { id: 'cr-story', title: 'Creator Dossier: Luno', category: 'Creator', desc: 'The story and vision behind Luminix (@LUNO895)', action: () => window.openCreatorModal('story') },
     { id: 'cr-tech', title: 'Architect Tech Arsenal', category: 'Creator', desc: 'FastAPI, MediaPipe, Three.js, WebGL & Gemini Architecture', action: () => window.openCreatorModal('story') },
     { id: 'cr-donate', title: 'Support & Donate to Architect', category: 'Creator', desc: 'Contribute to autonomous open-source health intelligence', action: () => window.openCreatorModal('donate') },
-    { id: 'cr-contact', title: 'Encrypted Contact Channel', category: 'Creator', desc: 'Direct message to Ram Charan Teja (luno97802@gmail.com)', action: () => window.toggleContactModal() }
+    { id: 'cr-contact', title: 'Encrypted Contact Channel', category: 'Creator', desc: 'Direct message to Luno (luno97802@gmail.com)', action: () => window.toggleContactModal() }
 ];
 
 let searchActiveIdx = 0;
@@ -980,7 +980,7 @@ window.handleFloatingContactSubmit = async function(e) {
         btn.innerHTML = `TRANSMIT MESSAGE →`;
     }
 
-    window.showSuccess(`Thank you ${name}. Your message has been routed to Ram Charan Teja.`);
+    window.showSuccess(`Thank you ${name}. Your message has been routed to Luno.`);
     e.target.reset();
     window.closeContactModal();
 };
@@ -1109,7 +1109,7 @@ async function renderDashboard(container) {
             <!-- Floating Peek Window -->
             <a class="peek" onclick="nav('live-pose')" aria-label="Preview: Sanmon Vision Camera">
                 <span class="peek-fr">
-                    <img src="/assets/media_1787652701397.jpg" alt="Toji Fushiguro - The One Who Left It All Behind" style="width:100%; height:100%; object-fit:cover; object-position:center 35%; opacity:0.92; transition:transform 0.5s ease, opacity 0.5s ease;" />
+                    <img src="/assets/biomechanics/sanmon-vision-preview.jpg" alt="Luminix Sanmon 60 FPS Biomechanical Pose Vision Preview" style="width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.92; transition:transform 0.5s ease, opacity 0.5s ease;" />
                     <span class="peek-play">
                         <svg viewBox="0 0 22 22" fill="none"><path d="M8 5.6 16.4 11 8 16.4z" fill="#dfe7e0"/></svg>
                     </span>
@@ -1169,7 +1169,7 @@ async function renderDashboard(container) {
             <div class="cards" id="cards">
                 <article class="card" onclick="nav('gym')">
                     <div class="card-fr">
-                        <img src="/assets/Toji%20Fushiguro%20Hitting%20Gym.jpeg" alt="Approach - Toji Gym Strength" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 20%; opacity:0.68; transition:transform 0.6s ease, opacity 0.6s ease;" />
+                        <img src="/assets/dashboard/pillar-gym-strength.jpg" alt="Approach - Adaptive Gym Strength & Compound Lift Telemetry" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
                         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow" style="--gx:80.2%; --gy:23.9%; --gr:22%; --gt:6.1s; --gt2:9.7s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
@@ -1181,7 +1181,7 @@ async function renderDashboard(container) {
 
                 <article class="card" onclick="nav('yoga')">
                     <div class="card-fr">
-                        <img src="/assets/togi%20pfp.jpeg" alt="Lanterns - Toji Asana Equilibrium" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 15%; opacity:0.68; transition:transform 0.6s ease, opacity 0.6s ease;" />
+                        <img src="/assets/dashboard/pillar-yoga-equilibrium.jpg" alt="Lanterns - 17 Sacred Yoga Asanas & Equilibrium Alignment" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
                         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow glow--flame" style="--gx:70.5%; --gy:47.2%; --gr:14%; --gt:3.7s; --gt2:5.3s; --gc1:rgba(255,198,124,.62); --gc2:rgba(226,118,40,.30)"></i>
@@ -1193,7 +1193,7 @@ async function renderDashboard(container) {
 
                 <article class="card" onclick="nav('bmi')">
                     <div class="card-fr">
-                        <img src="/assets/Toji%20fushiguro%20(2).jpeg" alt="Moonwater - Toji Nutrition Matrix" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 20%; opacity:0.68; transition:transform 0.6s ease, opacity 0.6s ease;" />
+                        <img src="/assets/dashboard/pillar-nutrition-matrix.jpg" alt="Moonwater - Metabolic Matrix & Precision Nutrition" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
                         <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow" style="--gx:48.0%; --gy:16.8%; --gr:20%; --gt:7.3s; --gt2:11.2s; --gc1:rgba(255,138,104,.52); --gc2:rgba(208,54,36,.24)"></i>
@@ -1202,6 +1202,25 @@ async function renderDashboard(container) {
                     <div class="card-meta"><span>${_t('dashboard.cardMoonwaterSub')}</span><span>03 / 03</span></div>
                     <p class="text-xs text-[#8f9a93] mt-2">${_t('dashboard.cardMoonwaterDesc')}</p>
                 </article>
+            </div>
+        </section>
+
+        <!-- ── UNIVERSAL HEALTH BRIDGE DASHBOARD SNAPSHOT ── -->
+        <section class="sec" id="dashboard-health-bridge-section" style="padding-top:24px; padding-bottom:24px;">
+            <div class="editorial-card p-5 border border-[var(--border-subtle)]" id="dashboard-health-bridge-snapshot">
+                <div class="flex items-center justify-between flex-wrap gap-3">
+                    <div>
+                        <div class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)]">
+                            UNIVERSAL HEALTH DATA BRIDGE
+                        </div>
+                        <div class="text-sm text-[var(--bone)] mt-1">
+                            Checking genuine phone &amp; wearable telemetry...
+                        </div>
+                    </div>
+                    <button onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
+                        Open Connect Hub →
+                    </button>
+                </div>
             </div>
         </section>
 
@@ -1406,12 +1425,12 @@ async function renderDashboard(container) {
                 <div class="creator-spotlight-card" onclick="openCreatorModal('story')">
                     <div class="creator-card-inner">
                         <div class="creator-avatar-wrap">
-                            <img src="/assets/togi pfp.jpeg" alt="Creator - Ram Charan Teja (@LUNO895)" class="creator-avatar-img" />
+                            <img src="/assets/dashboard/architect-avatar.jpg" alt="Creator - Luno (@LUNO895)" class="creator-avatar-img" />
                             <span class="creator-verified-badge">⚡ ${_t('dashboard.architectTitle')}</span>
                         </div>
                         <div class="creator-info-main">
                             <div class="flex items-center gap-3 flex-wrap">
-                                <h3 class="creator-name">Ram Charan Teja</h3>
+                                <h3 class="creator-name">Luno</h3>
                                 <span class="creator-handle font-mono">@LUNO895</span>
                                 <button type="button" onclick="event.stopPropagation(); window.copyToClipboard('luno97802@gmail.com', this);" style="display:inline-flex; align-items:center; gap:6px; font-family:var(--font-mono); font-size:11px; color:var(--bone-sub); background:rgba(255,255,255,0.04); border:1px solid rgba(223,231,224,0.15); padding:3px 10px; border-radius:4px; text-decoration:none; cursor:pointer; transition:all 0.2s ease;" title="Click to copy email address">
                                     <span>✉️</span>
@@ -1520,7 +1539,64 @@ async function renderDashboard(container) {
     `;
 
     fetchDemoBMI();
+    loadDashboardHealthSnapshot();
     window.initCookieConsent?.();
+}
+
+async function loadDashboardHealthSnapshot() {
+    const host = document.getElementById('dashboard-health-bridge-snapshot');
+    if (!host) return;
+    try {
+        const res = await fetch(API_BASE + '/api/health/summary', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const metrics = data.metrics || {};
+        const conns = data.connections || [];
+        const fmt = (entry, unit) =>
+            entry && entry.value !== null && entry.value !== undefined ? `${entry.value} ${unit}` : 'No data yet';
+        const lastSync = data.last_sync_at ? new Date(data.last_sync_at).toLocaleString() : 'Never synced';
+
+        const hasRhr = metrics.resting_heart_rate && metrics.resting_heart_rate.value !== null && metrics.resting_heart_rate.value !== undefined;
+        const hrLabel = hasRhr ? 'Resting HR' : 'Latest HR';
+        const hrEntry = hasRhr ? metrics.resting_heart_rate : metrics.heart_rate;
+        const hrMeta = hrEntry && hrEntry.recorded_at ? ` (${new Date(hrEntry.recorded_at).toLocaleDateString()})` : '';
+
+        host.innerHTML = `
+            <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+                <div>
+                    <div class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)]">
+                        UNIVERSAL HEALTH DATA BRIDGE
+                    </div>
+                    <div class="text-xs font-mono text-[var(--bone-dim)] mt-0.5">
+                        ${conns.length > 0 ? `${conns.length} active source(s) • Last sync: ${lastSync}` : 'No wearable or phone companion linked yet — showing empty authentic state'}
+                    </div>
+                </div>
+                <button onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
+                    ${conns.length > 0 ? 'Manage Connections →' : 'Connect Phone / Watch →'}
+                </button>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">Steps</div>
+                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.steps, '')}</div>
+                </div>
+                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">${hrLabel}${hrMeta}</div>
+                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(hrEntry, 'bpm')}</div>
+                </div>
+                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">HRV</div>
+                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.hrv, 'ms')}</div>
+                </div>
+                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">Sleep</div>
+                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.sleep_duration, 'min')}</div>
+                </div>
+            </div>
+        `;
+    } catch (_e) {
+        // Keep fallback snapshot intact if API unreachable
+    }
 }
 
 /* ── 01.5. IN-APP LEGAL VIEWS (PRIVACY POLICY & TERMS OF SERVICE) ───────────── */
@@ -1552,7 +1628,7 @@ function renderPrivacyView(container) {
 
             <div class="covenant-highlight-box mt-5">
                 <p>
-                    🔒 <strong>THE ZERO-LEAK SOVEREIGNTY GUARANTEE:</strong> Luminix was engineered by Ram Charan Teja with an uncompromising principle: 
+                    🔒 <strong>THE ZERO-LEAK SOVEREIGNTY GUARANTEE:</strong> Luminix was engineered by Luno with an uncompromising principle: 
                     <strong>your camera frames, joint vectors, and biometric indicators never leave your device without your explicit authorization.</strong> 
                     We do not sell, rent, monetize, or harvest personal health data for external advertisers under any circumstance.
                 </p>
@@ -1635,7 +1711,7 @@ function renderTermsView(container) {
             <div class="legal-meta">
                 <span>REVISION: SEPTEMBER 6, 2026</span>
                 <span>BUILD: 4.3 PRODUCTION READY</span>
-                <span>AUTHOR: RAM CHARAN TEJA (@LUNO895)</span>
+                <span>AUTHOR: LUNO (@LUNO895)</span>
             </div>
 
             <div class="warning-highlight-box mt-5">
@@ -1671,7 +1747,7 @@ function renderTermsView(container) {
             <section class="legal-card">
                 <h2><span class="section-num">04</span> Intellectual Property Rights</h2>
                 <p>
-                    The visual architecture, Kyoto dark editorial design system, Three.js shaders, 17 yoga pose coordinate definitions, discrete gym rep counter, Luna AI assistant workflows, and media assets are the exclusive intellectual property of <strong>Ram Charan Teja (@LUNO895)</strong>.
+                    The visual architecture, Kyoto dark editorial design system, Three.js shaders, 17 yoga pose coordinate definitions, discrete gym rep counter, Luna AI assistant workflows, and media assets are the exclusive intellectual property of <strong>Luno (@LUNO895)</strong>.
                 </p>
             </section>
         </div>
@@ -1706,7 +1782,7 @@ function renderAccessibilityView(container) {
 
             <div class="covenant-highlight-box mt-5" style="border-left-color:#38bdf8; background:rgba(56,189,248,0.05);">
                 <p>
-                    ♿ <strong>LUMINIX COMMITMENT TO DIGITAL INCLUSION:</strong> Luminix was engineered by Ram Charan Teja with a core belief that health intelligence, postural self-awareness, and mindfulness should be universally accessible. We actively engineer and optimize our user interface to conform with the <strong>Web Content Accessibility Guidelines (WCAG 2.1) Level AA</strong>.
+                    ♿ <strong>LUMINIX COMMITMENT TO DIGITAL INCLUSION:</strong> Luminix was engineered by Luno with a core belief that health intelligence, postural self-awareness, and mindfulness should be universally accessible. We actively engineer and optimize our user interface to conform with the <strong>Web Content Accessibility Guidelines (WCAG 2.1) Level AA</strong>.
                 </p>
             </div>
 
@@ -2148,6 +2224,7 @@ function renderLivePose(container) {
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8 items-start">
             <!-- Viewport (7 Cols) -->
             <div class="lg:col-span-7 module-card relative overflow-hidden flex flex-col justify-between min-w-0 w-full" style="min-height: 480px; height: 480px; background: #000000;">
+                <img id="pose-standby-bg" src="/assets/biomechanics/pose-standby-anatomy.svg" alt="Biomechanical Skeletal Alignment & Posture Risk Comparison" style="position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#05070a; opacity:0.9; pointer-events:none;" />
                 <video id="pose-video" style="display:none;" playsinline></video>
                 <canvas id="pose-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;"></canvas>
 
@@ -2706,9 +2783,7 @@ function renderLuna(container) {
 
                 <div id="luna-chat" class="flex-1 overflow-y-auto space-y-4 pr-2" style="scroll-behavior:smooth;">
                     <div class="flex items-start gap-3">
-                        <div class="w-8 h-8 rounded-full bg-[var(--vermilion)] text-white flex items-center justify-center font-bold font-mono text-xs flex-shrink-0 shadow-[0_0_12px_rgba(224,35,28,0.4)]">
-                            L
-                        </div>
+                        <img src="/assets/luna/luna-avatar.svg" alt="Luna AI Intelligence Avatar" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)]" />
                         <div class="bg-[rgba(14,19,26,0.85)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)]">
                             <div class="flex items-center gap-2 mb-1.5">
                                 <span class="font-bold text-[var(--bone)]">Luna AI</span>
@@ -2926,9 +3001,7 @@ window.lunaAsk = async function(promptText) {
     thinkingEl.id = 'luna-thinking';
     thinkingEl.className = 'flex items-start gap-3';
     thinkingEl.innerHTML = `
-        <div class="w-8 h-8 rounded-full bg-[var(--vermilion)] text-white flex items-center justify-center font-bold font-mono text-xs flex-shrink-0 shadow-[0_0_12px_rgba(224,35,28,0.4)] animate-pulse">
-            L
-        </div>
+        <img src="/assets/luna/luna-avatar.svg" alt="Luna AI Thinking" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)] animate-pulse" />
         <div class="bg-[rgba(14,19,26,0.85)] text-[var(--bone-dim)] p-3.5 rounded-xl max-w-md text-xs leading-relaxed border border-[var(--border-subtle)] flex items-center gap-2">
             <span class="inline-block w-2 h-2 rounded-full bg-[var(--vermilion)] animate-ping mr-1"></span>
             <span>${mode === 'normal' ? 'Luna Clinical Companion is computing biometric guidance...' : (typeof t === 'function' ? t('luna.thinking') : 'Luna AI Bot is synthesizing response with Google Gemini Live...')}</span>
@@ -3044,9 +3117,7 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
     const lunaMsgEl = document.createElement('div');
     lunaMsgEl.className = 'flex items-start gap-3';
     lunaMsgEl.innerHTML = `
-        <div class="w-8 h-8 rounded-full bg-[var(--vermilion)] text-white flex items-center justify-center font-bold font-mono text-xs flex-shrink-0 shadow-[0_0_12px_rgba(224,35,28,0.4)]">
-            L
-        </div>
+        <img src="/assets/luna/luna-avatar.svg" alt="Luna AI" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)]" />
         <div class="bg-[rgba(14,19,26,0.92)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)] shadow-md">
             <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-[var(--border-subtle)]">
                 <div class="flex items-center gap-1.5">
@@ -3238,26 +3309,40 @@ Here is the precision clinical macro & micronutrient decomposition for your meal
 
     // 4. Sleep & Vitals / Wearable Telemetry Reasoning
     if (text.includes('sleep') || text.includes('spo2') || text.includes('vital') || text.includes('recovery')) {
-        const spo2 = wearable.spo2 || 98;
-        const hr = wearable.heartRate || 68;
-        const sleepH = wearable.sleepHours !== undefined ? wearable.sleepHours : 7;
-        const sleepM = wearable.sleepMinutes !== undefined ? wearable.sleepMinutes : 45;
-        const sleepStr = `${sleepH}h ${sleepM}m`;
+        const hasRealTelemetry = Boolean(
+            wearable && (wearable.spo2 != null || wearable.heartRate != null || wearable.sleepHours != null)
+        );
+        if (!hasRealTelemetry) {
+            return `### Recovery & Circadian Guidance (No Connected Telemetry Yet)
 
-        return `### Wearable Telemetry & Neuromuscular Recovery Diagnosis
+No live or synced smartwatch/phone health readings are currently present in your session, so Luminix will not fabricate sensor numbers.
 
-#### Synchronized Vital Parameters:
-- **Arterial Blood Oxygen (SpO2):** **${spo2}%** • *${spo2 >= 96 ? 'Optimal peripheral capillary oxygenation; microvascular delivery is unhindered.' : 'Borderline oxygen saturation; prioritize diaphragmatic breathing.'}*
-- **Resting Heart Rate (RHR):** **${hr} bpm** • *${hr < 75 ? 'Healthy parasympathetic autonomic tone.' : 'Elevated sympathetic tone detected; consider lower stimulant intake.'}*
-- **Sleep Architecture Duration:** **${sleepStr}** • *${sleepH >= 7 ? 'Sufficient duration for Slow-Wave Deep Sleep (Stage 3/4) and Growth Hormone pulse.' : 'Sleep debt detected; adjust workout volume to reduce injury vulnerability.'}*
+#### General Evidence-Based Recovery Principles:
+- Aim for **7–9 hours** of consistent nocturnal sleep to support deep slow-wave recovery.
+- Keep your bedroom cool (**18–20°C / 64–68°F**) and pause caffeine ~8 hours before sleep.
+- Connect Android Health Connect, Apple HealthKit, Fitbit, or Garmin in the **Connect Hub** to ground Luna's guidance in your real metrics.
 
-#### Neuromuscular & Training Impact:
-1. **Central Nervous System (CNS) Readiness:** Your **${spo2}% SpO2** and baseline heart rate confirm excellent metabolic clearance and oxygen transport capacity.
-2. **Hypertrophy & Strength Capacity:** With ${sleepH >= 7 ? 'restful restorative sleep, neuromuscular coordination is at peak capacity. You are cleared for progressive overload (RPE 8–9).' : 'sub-7h sleep, focus on technical precision and moderate volume (RPE 6–7) rather than PR attempts.'}
-3. **Nocturnal Recovery Protocol:** To preserve SpO2 and deep sleep architecture tonight:
-   - Terminate caffeine intake 8 hours prior to bedtime.
-   - Maintain bedroom ambient temperature at **18–20°C (64–68°F)**.
-   - Supplement 300–400mg Magnesium Glycinate 45 minutes before sleep.`;
+*Informational wellness guidance only — not medical advice or clinical diagnosis.*`;
+        }
+
+        const spo2 = wearable.spo2;
+        const hr = wearable.heartRate;
+        const sleepStr = wearable.sleepHours != null
+            ? `${wearable.sleepHours}h ${wearable.sleepMinutes || 0}m`
+            : 'Unavailable';
+
+        return `### Wearable Telemetry & Neuromuscular Recovery Context
+
+#### Recorded Vital Parameters:
+- **Arterial Blood Oxygen (SpO2):** ${spo2 != null ? `**${spo2}%**` : '*Unavailable (no recent reading)*'}
+- **Last Recorded Heart Rate:** ${hr != null ? `**${hr} bpm**` : '*Unavailable (no recent reading)*'}
+- **Sleep Architecture Duration:** **${sleepStr}**
+
+#### Informational Wellness Context:
+1. Prioritize hydration, consistent wake times, and lighter technique sessions when recovery feels low.
+2. Check your Connect Hub timestamps to ensure these reflect recent synced measurements.
+
+*Informational wellness insight only — not medical advice or clinical diagnosis.*`;
     }
 
     // 5. BMI / Body Composition
@@ -3739,12 +3824,12 @@ window.openCreatorModal = function(initialTab = 'story') {
                 <div class="creator-modal-header">
                     <div class="flex items-center gap-3">
                         <div style="position:relative; width:38px; height:38px;">
-                            <img src="/assets/togi pfp.jpeg" alt="Ram Charan Teja" style="width:100%; height:100%; border-radius:50%; object-fit:cover; border:2px solid var(--vermilion);" />
+                            <img src="/assets/dashboard/architect-avatar.jpg" alt="Luno" style="width:100%; height:100%; border-radius:50%; object-fit:cover; border:2px solid var(--vermilion);" />
                             <span style="position:absolute; bottom:-2px; right:-2px; width:10px; height:10px; background:#10b981; border:2px solid #0b0e14; border-radius:50%;"></span>
                         </div>
                         <div>
                             <div style="display:flex; align-items:center; gap:8px;">
-                                <h3 style="margin:0; font-size:15px; font-weight:700; color:var(--bone); font-family:var(--font-display);">Ram Charan Teja</h3>
+                                <h3 style="margin:0; font-size:15px; font-weight:700; color:var(--bone); font-family:var(--font-display);">Luno</h3>
                                 <span style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); background:rgba(224,35,28,0.12); padding:1px 6px; border-radius:3px;">@LUNO895</span>
                             </div>
                             <p style="margin:0; font-size:11px; color:var(--bone-dim); font-family:var(--font-mono);">Sole Creator & Lead AI Architect // Luminix</p>
@@ -3767,11 +3852,11 @@ window.openCreatorModal = function(initialTab = 'story') {
                     <div id="c-pane-story" class="creator-pane">
                         <div style="display:flex; gap:20px; align-items:flex-start; margin-bottom:20px; flex-wrap:wrap;">
                             <div style="width:110px; height:110px; flex-shrink:0; border-radius:8px; overflow:hidden; border:2px solid rgba(224,35,28,0.4); box-shadow:0 0 20px rgba(224,35,28,0.2);">
-                                <img src="/assets/togi pfp.jpeg" alt="Ram Charan Teja" style="width:100%; height:100%; object-fit:cover;" />
+                                <img src="/assets/dashboard/architect-avatar.jpg" alt="Luno" style="width:100%; height:100%; object-fit:cover;" />
                             </div>
                             <div style="flex-grow:1; min-width:240px;">
                                 <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:4px;">CREATOR DOSSIER // AUTONOMOUS CRAFT</div>
-                                <h4 style="margin:0 0 6px; font-size:18px; color:var(--bone);">Ram Charan Teja</h4>
+                                <h4 style="margin:0 0 6px; font-size:18px; color:var(--bone);">Luno</h4>
                                 <p style="margin:0 0 10px; font-size:13px; color:var(--bone-sub); line-height:1.5;">
                                     Full-stack AI architect, creative technologist, and computer vision practitioner. Creator and single author of the entire Luminix ecosystem.
                                 </p>
@@ -3787,7 +3872,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                         <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(223,231,224,0.1); border-radius:8px; padding:18px; margin-bottom:18px;">
                             <h5 style="margin:0 0 8px; font-size:13px; color:var(--vermilion); font-family:var(--font-mono); text-transform:uppercase; letter-spacing:0.08em;">The Vision Behind Luminix</h5>
                             <p style="font-size:13px; line-height:1.7; color:var(--bone-sub); margin:0 0 12px;">
-                                Modern fitness apps are riddled with predatory paywalls, bloated subscriptions, and privacy-violating video uploads to third-party clouds. Ram Charan Teja envisioned something radically different: <b>an uncompromising, private, client-side biomechanical intelligence platform</b>.
+                                Modern fitness apps are riddled with predatory paywalls, bloated subscriptions, and privacy-violating video uploads to third-party clouds. Luno envisioned something radically different: <b>an uncompromising, private, client-side biomechanical intelligence platform</b>.
                             </p>
                             <p style="font-size:13px; line-height:1.7; color:var(--bone-sub); margin:0;">
                                 Drawing inspiration from ancient Kyoto temple architecture (the serene <i>Kage</i> aesthetic) juxtaposed against raw, relentless discipline (the <i>Heavenly Restriction</i> ethos inspired by Toji Fushiguro), Luminix merges pure mathematical kinematics with an unforgettable cinematic experience.
@@ -3819,7 +3904,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                             <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase;">FULL-STACK ENGINEERING STACK</div>
                             <h4 style="margin:4px 0 8px; font-size:16px; color:var(--bone);">Architected & Engineered from Scratch</h4>
                             <p style="font-size:13px; color:var(--bone-sub); line-height:1.6; margin:0;">
-                                Every line of code in Luminix — from the MediaPipe mathematical trigonometry to the asynchronous FastAPI backend and Three.js shader logic — was written by Ram Charan Teja.
+                                Every line of code in Luminix — from the MediaPipe mathematical trigonometry to the asynchronous FastAPI backend and Three.js shader logic — was written by Luno.
                             </p>
                         </div>
 
@@ -3883,7 +3968,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                         <div style="background:radial-gradient(circle at 10% 20%, rgba(224,35,28,0.12), transparent 50%), rgba(16,21,29,0.8); border:1px solid rgba(224,35,28,0.3); border-radius:8px; padding:20px; margin-bottom:20px;">
                             <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
                                 <span style="font-size:22px;">❤️</span>
-                                <h4 style="margin:0; font-size:16px; color:var(--bone); font-family:var(--font-display);">Support Ram Charan Teja's Craft</h4>
+                                <h4 style="margin:0; font-size:16px; color:var(--bone); font-family:var(--font-display);">Support Luno's Craft</h4>
                             </div>
                             <p style="font-size:13px; line-height:1.7; color:var(--bone-sub); margin:0;">
                                 Luminix is completely free, open, and independent. Your support directly helps fund cloud GPU inference, Gemini API tokens, camera hardware testing, and late-night coding fuel!
@@ -3928,7 +4013,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                                 <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase; font-weight:700;">DIRECT CONTRIBUTION & CONTACT</div>
                             </div>
                             <p style="font-size:12px; color:var(--bone-sub); line-height:1.6; margin:0 0 14px;">
-                                To protect personal privacy and financial security, direct bank accounts, UPI IDs, and cryptocurrency addresses are not publicly displayed. If you wish to sponsor compute resources, support the creator directly, or collaborate, please reach out to Ram Charan Teja personally:
+                                To protect personal privacy and financial security, direct bank accounts, UPI IDs, and cryptocurrency addresses are not publicly displayed. If you wish to sponsor compute resources, support the creator directly, or collaborate, please reach out to Luno personally:
                             </p>
                             <div style="display:flex; flex-wrap:wrap; gap:10px;">
                                 <button type="button" onclick="window.switchCreatorTab('connect')" class="creator-copy-btn" style="font-size:11px; padding:8px 14px; text-transform:uppercase; display:inline-flex; align-items:center; gap:6px; background:rgba(224,35,28,0.2); border-color:var(--vermilion); color:#ffffff; cursor:pointer;">
@@ -3945,7 +4030,7 @@ window.openCreatorModal = function(initialTab = 'story') {
 
                         <!-- Interactive Contribution Simulation & Personal Gratitude Form -->
                         <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(223,231,224,0.12); border-radius:8px; padding:16px;">
-                            <h5 style="margin:0 0 10px; font-size:13px; color:var(--bone); font-family:var(--font-mono);">CONFIRM DONATION & LEAVE NOTE FOR RAM CHARAN TEJA</h5>
+                            <h5 style="margin:0 0 10px; font-size:13px; color:var(--bone); font-family:var(--font-mono);">CONFIRM DONATION & LEAVE NOTE FOR LUNO</h5>
                             <form onsubmit="window.submitCreatorDonation(event)" style="display:flex; flex-direction:column; gap:10px;">
                                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                                     <input type="text" id="donor-name-input" placeholder="Your Name / Handle" style="background:rgba(12,16,22,0.9); border:1px solid rgba(223,231,224,0.18); color:#fff; font-size:12px; padding:8px 12px; border-radius:4px;" required />
@@ -3959,7 +4044,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                             <div id="donation-gratitude-box" style="display:none; margin-top:14px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:6px; padding:14px; text-align:center;">
                                 <div style="font-size:24px; margin-bottom:4px;">🎉</div>
                                 <h4 style="margin:0 0 4px; font-size:14px; color:#10b981; font-family:var(--font-mono);">THANK YOU FOR YOUR SUPPORT!</h4>
-                                <p id="donation-gratitude-msg" style="margin:0; font-size:12px; color:var(--bone); line-height:1.5;">Your contribution has been recorded in the Luminix Creator Ledger. Ram Charan Teja deeply appreciates your partnership!</p>
+                                <p id="donation-gratitude-msg" style="margin:0; font-size:12px; color:var(--bone); line-height:1.5;">Your contribution has been recorded in the Luminix Creator Ledger. Luno deeply appreciates your partnership!</p>
                             </div>
                         </div>
                     </div>
@@ -3968,7 +4053,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                     <div id="c-pane-connect" class="creator-pane" style="display:none;">
                         <div style="margin-bottom:16px;">
                             <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase;">DIRECT CREATOR DISPATCH</div>
-                            <h4 style="margin:4px 0 8px; font-size:16px; color:var(--bone);">Get in Touch with Ram Charan Teja</h4>
+                            <h4 style="margin:4px 0 8px; font-size:16px; color:var(--bone);">Get in Touch with Luno</h4>
                             <p style="font-size:13px; color:var(--bone-sub); line-height:1.6; margin:0;">
                                 For AI engineering collaborations, biomechanics research partnerships, technical advisory, or feature requests:
                             </p>
@@ -4126,7 +4211,7 @@ window.submitCreatorDonation = async function(event) {
     const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
     if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '⏳ Transmitting to Ram Charan Teja...';
+        submitBtn.innerHTML = '⏳ Transmitting to Luno...';
     }
 
     // 1. Client-Side 24-Hour Rate Limiting (max 5 per day)
@@ -4147,7 +4232,7 @@ window.submitCreatorDonation = async function(event) {
             gratitudeMsg.innerHTML = `
                 <div style="color: #ef4444; font-weight: 700; font-size: 13px; margin-bottom: 6px; font-family: var(--font-mono);">⚠️ DAILY LIMIT REACHED (5 / 5 Today)</div>
                 <div style="color: var(--bone); font-size: 12px; line-height: 1.6;">
-                    You have sent 5 notes today to Ram Charan Teja's email.
+                    You have sent 5 notes today to Luno's email.
                     Direct email is always reachable at: <a href="mailto:luno97802@gmail.com" style="color: #60a5fa; text-decoration: underline; font-weight: 600;">luno97802@gmail.com</a>
                 </div>
             `;
@@ -4187,7 +4272,7 @@ window.submitCreatorDonation = async function(event) {
             if (e.message && e.message.includes('Daily rate limit')) throw e;
         }
 
-        // Channel 2: Direct Email Forwarding via FormSubmit API to Ram Charan Teja (luno97802@gmail.com)
+        // Channel 2: Direct Email Forwarding via FormSubmit API to Luno (luno97802@gmail.com)
         try {
             const emailFormData = {
                 "Donor Name": name,
@@ -4255,7 +4340,7 @@ window.submitCreatorDonation = async function(event) {
 
         // Success: Render Gratitude & Direct Mailto Link
         const mailtoSub = encodeURIComponent(`Luminix Donation Note: $${amount.toFixed(2)} from ${name}`);
-        const mailtoBody = encodeURIComponent(`Hi Ram Charan Teja,\n\nI just pledged $${amount.toFixed(2)} to support Luminix!\n\nMessage / Note:\n${note || '(None)'}\n\nFrom: ${name} (${email || 'No email provided'})\nPlatform: Luminix AI (luminixi.netlify.app)`);
+        const mailtoBody = encodeURIComponent(`Hi Luno,\n\nI just pledged $${amount.toFixed(2)} to support Luminix!\n\nMessage / Note:\n${note || '(None)'}\n\nFrom: ${name} (${email || 'No email provided'})\nPlatform: Luminix AI (luminixi.netlify.app)`);
         const directMailto = `mailto:luno97802@gmail.com?subject=${mailtoSub}&body=${mailtoBody}`;
 
         if (gratitudeBox && gratitudeMsg) {
@@ -4266,7 +4351,7 @@ window.submitCreatorDonation = async function(event) {
                 <div style="font-size: 26px; margin-bottom: 4px;">🎉</div>
                 <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${name.toUpperCase()}!</h4>
                 <p style="margin: 0 0 8px; font-size: 12px; color: var(--bone); line-height: 1.6;">
-                    Your generous pledge of <b>$${amount.toFixed(2)}</b> has been recorded and an instant notification dispatch was sent to <b>Ram Charan Teja</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>)!
+                    Your generous pledge of <b>$${amount.toFixed(2)}</b> has been recorded and an instant notification dispatch was sent to <b>Luno</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>)!
                 </p>
                 ${note ? `<div style="font-style: italic; color: #e5e7eb; font-size: 12px; margin: 8px 0; background: rgba(0,0,0,0.3); border-left: 2px solid var(--vermilion); padding: 8px 12px; border-radius: 4px; text-align: left;">"${note}"</div>` : ''}
                 <div style="margin: 10px 0;">
@@ -4297,7 +4382,7 @@ window.submitCreatorDonation = async function(event) {
                     <div style="font-size: 26px; margin-bottom: 4px;">🎉</div>
                     <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${name.toUpperCase()}!</h4>
                     <p style="margin: 0 0 8px; font-size: 12px; color: var(--bone); line-height: 1.6;">
-                        Your pledge of <b>$${amount.toFixed(2)}</b> has been recorded for <b>Ram Charan Teja</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>).
+                        Your pledge of <b>$${amount.toFixed(2)}</b> has been recorded for <b>Luno</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>).
                     </p>
                 `;
                 gratitudeBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

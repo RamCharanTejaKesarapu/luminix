@@ -1,205 +1,184 @@
-/**
- * Luminix Mobile Health Bridge — Apple HealthKit Adapter (iOS)
- * Interfaces with Apple HealthKit via react-native-health.
- * Architectural Reference: Section 3 (Apple HealthKit Architecture)
- */
+import { Linking, NativeEventEmitter, NativeModules, Platform } from 'react-native';
 
-import { NativeModules, Platform } from 'react-native';
+let AppleHealthKit = null;
+if (Platform.OS === 'ios') {
+  try {
+    AppleHealthKit = require('react-native-health').default || require('react-native-health');
+  } catch (_e) {
+    AppleHealthKit = null;
+  }
+}
+
+const NativeObserver = Platform.OS === 'ios' ? NativeModules.LuminixHealthKitObserver : null;
 
 class HealthKitAdapter {
   constructor() {
-    this.isAvailable = Platform.OS === 'ios';
-    this.AppleHealthKit = null;
-    if (this.isAvailable) {
-      try {
-        const HealthKitPkg = require('react-native-health');
-        this.AppleHealthKit = HealthKitPkg.default || HealthKitPkg;
-      } catch (e) {
-        console.warn('[HealthKitAdapter] react-native-health not installed or not linked in current host.');
-      }
-    }
+    this.isInitialized = false;
+    this.isAuthorized = false;
+    // Apple HealthKit deliberately hides read permission denial from apps to protect user privacy.
+    this.readAuthorizationOpaque = true;
+    this.observerSubscription = null;
   }
 
   getPermissions() {
-    if (!this.AppleHealthKit) return {};
-    const { Constants } = this.AppleHealthKit;
-    const Perms = Constants ? Constants.Permissions : {};
+    if (!AppleHealthKit || !AppleHealthKit.Constants) return {};
+    const P = AppleHealthKit.Constants.Permissions;
+    const read = [
+      P.StepCount,
+      P.DistanceWalkingRunning,
+      P.ActiveEnergyBurned,
+      P.BasalEnergyBurned,
+      P.HeartRate,
+      P.RestingHeartRate,
+      P.HeartRateVariability,
+      P.OxygenSaturation,
+      P.BloodPressureSystolic,
+      P.BloodPressureDiastolic,
+      P.SleepAnalysis,
+      P.Workout,
+      P.Weight,
+      P.Height,
+      P.BodyFatPercentage,
+      P.BodyTemperature,
+      P.BloodGlucose,
+      P.Water,
+      P.RespiratoryRate,
+    ].filter(Boolean);
     return {
       permissions: {
-        read: [
-          Perms.HeartRate || 'HeartRate',
-          Perms.RestingHeartRate || 'RestingHeartRate',
-          Perms.HeartRateVariability || 'HeartRateVariability',
-          Perms.StepCount || 'StepCount',
-          Perms.DistanceWalkingRunning || 'DistanceWalkingRunning',
-          Perms.ActiveEnergyBurned || 'ActiveEnergyBurned',
-          Perms.OxygenSaturation || 'OxygenSaturation',
-          Perms.BodyTemperature || 'BodyTemperature',
-          Perms.RespiratoryRate || 'RespiratoryRate',
-          Perms.SleepAnalysis || 'SleepAnalysis',
-          Perms.BloodPressureSystolic || 'BloodPressureSystolic',
-          Perms.BloodPressureDiastolic || 'BloodPressureDiastolic',
-        ],
+        read,
         write: [],
       },
     };
   }
 
+  isAvailable() {
+    return Platform.OS === 'ios' && Boolean(AppleHealthKit);
+  }
+
+  openAppleHealthApp() {
+    if (Platform.OS !== 'ios') return Promise.resolve(false);
+    return Linking.openURL('x-apple-health://').catch(() => false);
+  }
+
   async requestPermissions() {
-    if (!this.AppleHealthKit) return false;
-    return new Promise((resolve, reject) => {
-      const options = this.getPermissions();
-      this.AppleHealthKit.initHealthKit(options, (err, results) => {
+    if (Platform.OS !== 'ios' || !AppleHealthKit) {
+      return { initialized: false, readAuthorizationOpaque: true };
+    }
+    return new Promise((resolve) => {
+      AppleHealthKit.initHealthKit(this.getPermissions(), async (err) => {
         if (err) {
-          console.error('[HealthKitAdapter] initHealthKit error:', err);
-          return reject(err);
+          console.error('Apple HealthKit init error:', err);
+          resolve({ initialized: false, readAuthorizationOpaque: true, error: String(err) });
+          return;
         }
-        resolve(true);
+        this.isInitialized = true;
+        // Authorization prompt succeeded; note that individual read toggles cannot be inspected on iOS.
+        this.isAuthorized = true;
+        await this.registerBackgroundObservers().catch(() => null);
+        resolve({ initialized: true, readAuthorizationOpaque: true });
       });
     });
+  }
+
+  async registerBackgroundObservers(onSampleUpdated = null) {
+    if (Platform.OS !== 'ios' || !NativeObserver || !NativeObserver.registerBackgroundObservers) {
+      return { supported: false };
+    }
+    if (onSampleUpdated) {
+      const emitter = new NativeEventEmitter(NativeObserver);
+      if (this.observerSubscription) this.observerSubscription.remove();
+      this.observerSubscription = emitter.addListener('LuminixHealthKitSampleUpdated', onSampleUpdated);
+    }
+    return NativeObserver.registerBackgroundObservers();
   }
 
   async hasPermissions() {
-    if (!this.AppleHealthKit) return false;
+    if (Platform.OS !== 'ios' || !AppleHealthKit) return false;
+    return this.isAuthorized;
+  }
+
+  _promisifyQuery(fnName, options) {
+    if (!this.isInitialized || !AppleHealthKit || typeof AppleHealthKit[fnName] !== 'function') {
+      return Promise.resolve([]);
+    }
     return new Promise((resolve) => {
-      this.AppleHealthKit.getAuthStatus(this.getPermissions(), (err, result) => {
-        if (err || !result) return resolve(false);
-        resolve(true);
+      AppleHealthKit[fnName](options, (err, results) => {
+        if (err) {
+          resolve([]);
+          return;
+        }
+        resolve(Array.isArray(results) ? results : results ? [results] : []);
       });
     });
   }
 
-  async getHeartRateSamples(startDate, limit = 50) {
-    if (!this.AppleHealthKit) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 3600000).toISOString(),
-        limit,
-        ascending: false,
-      };
-      this.AppleHealthKit.getHeartRateSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
-  }
-
-  async getLatestBloodPressure() {
-    if (!this.AppleHealthKit) return null;
-    return new Promise((resolve) => {
-      const options = {
-        startDate: new Date(Date.now() - 7 * 86400000).toISOString(),
-        limit: 1,
-        ascending: false,
-      };
-      this.AppleHealthKit.getBloodPressureSamples(options, (err, results) => {
-        if (err || !results || results.length === 0) return resolve(null);
-        resolve(results[0]);
-      });
-    });
+  _defaultOptions(startDate, limit = 100) {
+    return {
+      startDate: startDate || new Date(Date.now() - 86400000).toISOString(),
+      endDate: new Date().toISOString(),
+      limit,
+      ascending: false,
+    };
   }
 
   async getStepCount(startDate) {
-    if (!this.AppleHealthKit) return 0;
-    return new Promise((resolve) => {
-      const options = {
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(new Date().setHours(0, 0, 0, 0)).toISOString(),
-      };
-      this.AppleHealthKit.getStepCount(options, (err, results) => {
-        if (err || !results) return resolve(0);
-        resolve(results.value || 0);
-      });
+    return this._promisifyQuery('getDailyStepCountSamples', this._defaultOptions(startDate, 90));
+  }
+
+  async getDistanceSamples(startDate, limit = 90) {
+    return this._promisifyQuery('getDailyDistanceWalkingRunningSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getActiveCaloriesSamples(startDate, limit = 90) {
+    return this._promisifyQuery('getActiveEnergyBurned', this._defaultOptions(startDate, limit));
+  }
+
+  async getHeartRateSamples(startDate, limit = 100) {
+    return this._promisifyQuery('getHeartRateSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getRestingHeartRateSamples(startDate, limit = 30) {
+    return this._promisifyQuery('getRestingHeartRateSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getHrvSamples(startDate, limit = 60) {
+    return this._promisifyQuery('getHeartRateVariabilitySamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getLatestBloodPressure(startDate, limit = 30) {
+    return this._promisifyQuery('getBloodPressureSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getOxygenSaturationSamples(startDate, limit = 50) {
+    return this._promisifyQuery('getOxygenSaturationSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getSleepSamples(startDate, limit = 60) {
+    return this._promisifyQuery('getSleepSamples', this._defaultOptions(startDate, limit));
+  }
+
+  async getWorkouts(startDate, limit = 30) {
+    return this._promisifyQuery('getSamples', {
+      ...this._defaultOptions(startDate, limit),
+      type: 'Workout',
     });
   }
 
-  async getOxygenSaturationSamples() {
-    if (!this.AppleHealthKit) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: new Date(Date.now() - 24 * 3600000).toISOString(),
-        limit: 10,
-        ascending: false,
-      };
-      this.AppleHealthKit.getOxygenSaturationSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
+  async getWeightSamples(startDate, limit = 30) {
+    return this._promisifyQuery('getWeightSamples', this._defaultOptions(startDate, limit));
   }
 
-  async getBodyTemperatureSamples() {
-    if (!this.AppleHealthKit) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: new Date(Date.now() - 24 * 3600000).toISOString(),
-        limit: 5,
-        ascending: false,
-      };
-      this.AppleHealthKit.getBodyTemperatureSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
+  async getBodyTemperatureSamples(startDate, limit = 30) {
+    return this._promisifyQuery('getBodyTemperatureSamples', this._defaultOptions(startDate, limit));
   }
 
-  async getRestingHeartRateSamples(startDate, limit = 14) {
-    if (!this.AppleHealthKit || !this.AppleHealthKit.getRestingHeartRateSamples) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 14 * 86400000).toISOString(),
-        limit,
-        ascending: false,
-      };
-      this.AppleHealthKit.getRestingHeartRateSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
+  async getBloodGlucoseSamples(startDate, limit = 50) {
+    return this._promisifyQuery('getBloodGlucoseSamples', this._defaultOptions(startDate, limit));
   }
 
-  async getHrvSamples(startDate, limit = 20) {
-    if (!this.AppleHealthKit || !this.AppleHealthKit.getHeartRateVariabilitySamples) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 14 * 86400000).toISOString(),
-        limit,
-        ascending: false,
-      };
-      this.AppleHealthKit.getHeartRateVariabilitySamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
-  }
-
-  async getSleepSamples(startDate, limit = 30) {
-    if (!this.AppleHealthKit || !this.AppleHealthKit.getSleepSamples) return [];
-    return new Promise((resolve) => {
-      const options = {
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString(),
-        limit,
-        ascending: false,
-      };
-      this.AppleHealthKit.getSleepSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
-  }
-
-  async getWorkouts(startDate, limit = 20) {
-    if (!this.AppleHealthKit || !this.AppleHealthKit.getSamples) return [];
-    return new Promise((resolve) => {
-      const options = {
-        type: 'Workout',
-        startDate: startDate ? new Date(startDate).toISOString() : new Date(Date.now() - 7 * 86400000).toISOString(),
-        limit,
-      };
-      this.AppleHealthKit.getSamples(options, (err, results) => {
-        if (err || !results) return resolve([]);
-        resolve(results);
-      });
-    });
+  async getRespiratoryRateSamples(startDate, limit = 30) {
+    return this._promisifyQuery('getRespiratoryRateSamples', this._defaultOptions(startDate, limit));
   }
 }
 

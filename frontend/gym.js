@@ -387,18 +387,43 @@ function renderCameraWorkoutUI(ex) {
 }
 
 const CATEGORY_ASSETS = {
-    chest: '/assets/Toji Fushiguro Hitting Gym.jpeg',
-    back: '/assets/WHATD THEY TO DO HIM.jpeg',
-    legs: '/assets/Toji fushiguro (2).jpeg',
-    arms: '/assets/Toji (1).jpeg',
-    shoulders: '/assets/Toji Fushiguro.jpeg',
-    core: '/assets/_.jpeg'
+    chest: '/assets/gym/bench-press.svg',
+    back: '/assets/gym/pull-ups.svg',
+    legs: '/assets/gym/barbell-squats.svg',
+    arms: '/assets/gym/barbell-curls.svg',
+    shoulders: '/assets/gym/overhead-press.svg',
+    core: '/assets/gym/plank-hold.svg'
+};
+
+const EXERCISE_ASSETS = {
+    'Bench Press': '/assets/gym/bench-press.svg',
+    'Incline Dumbbell Press': '/assets/gym/incline-dumbbell-press.svg',
+    'Chest Flyes': '/assets/gym/chest-flyes.svg',
+    'Push-ups': '/assets/gym/push-ups.svg',
+    'Pull-ups': '/assets/gym/pull-ups.svg',
+    'Barbell Rows': '/assets/gym/barbell-rows.svg',
+    'Lat Pulldown': '/assets/gym/lat-pulldown.svg',
+    'Face Pulls': '/assets/gym/face-pulls.svg',
+    'Barbell Squats': '/assets/gym/barbell-squats.svg',
+    'Romanian Deadlift': '/assets/gym/romanian-deadlift.svg',
+    'Leg Press': '/assets/gym/leg-press.svg',
+    'Walking Lunges': '/assets/gym/walking-lunges.svg',
+    'Overhead Press': '/assets/gym/overhead-press.svg',
+    'Lateral Raises': '/assets/gym/lateral-raises.svg',
+    'Front Raises': '/assets/gym/front-raises.svg',
+    'Rear Delt Flyes': '/assets/gym/rear-delt-flyes.svg',
+    'Barbell Curls': '/assets/gym/barbell-curls.svg',
+    'Bicep Curls': '/assets/gym/barbell-curls.svg',
+    'Tricep Pushdown': '/assets/gym/tricep-pushdown.svg',
+    'Hammer Curls': '/assets/gym/hammer-curls.svg',
+    'Skull Crushers': '/assets/gym/skull-crushers.svg',
+    'Plank Hold': '/assets/gym/plank-hold.svg'
 };
 
 function renderGuideUI(ex) {
     const _t = typeof t === 'function' ? t : (k) => k;
     const steps = ex.instructions ? (typeof ex.instructions === 'string' ? ex.instructions.split('.').filter(s => s.trim()) : ex.instructions) : [];
-    const catImage = CATEGORY_ASSETS[currentCategory] || '/assets/Toji Fushiguro Hitting Gym.jpeg';
+    const catImage = EXERCISE_ASSETS[ex.name] || CATEGORY_ASSETS[currentCategory] || '/assets/gym/bench-press.svg';
 
     return `
         <div class="module-card p-6">

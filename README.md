@@ -9,7 +9,7 @@
 [![Three.js](https://img.shields.io/badge/3D%20Graphics-Three.js%20WebGL-black.svg?logo=three.js&logoColor=white)](https://threejs.org)
 [![Google Gemini](https://img.shields.io/badge/AI%20Intelligence-Google%20Gemini-8E75C2.svg?logo=google-gemini&logoColor=white)](https://deepmind.google/technologies/gemini/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Security: Hardened](https://img.shields.io/badge/Security-Argon2id%20%7C%20WAF-red.svg)](docs/SECURITY_AUTH_AUDIT.md)
+[![Security: Hardened](https://img.shields.io/badge/Security-Argon2id%20%7C%20WAF-red.svg)](docs/security/SECURITY_AUTH_AUDIT.md)
 
 <p align="center">
   <b>A zero-latency, private, client-side biomechanics telemetry platform merging ancient Kyoto temple aesthetics with mathematical kinematics and multi-model AI.</b>
@@ -153,7 +153,12 @@ luminix/
 │   ├── api/                   # FastAPI main app, authentication routes, endpoints
 │   ├── auth/                  # Argon2id/bcrypt passwords, JWT manager, WAF firewall
 │   └── database/              # SQLAlchemy models, SQLite persistence, Firebase Admin
-├── docs/                      # Technical specifications, security audit, architecture guides
+├── docs/                      # Centralized documentation hub
+│   ├── audits/                # Scheduled monthly engineering & security audit reports
+│   ├── i18n/                  # Multi-language localization audit suites & matrices
+│   ├── security/              # Threat models, penetration reports, hardening guides
+│   ├── specifications/        # Architectural specs, reconstruction guides, UI blueprints
+│   └── UPDATES.md             # Release history and feature changelog
 ├── frontend/                  # Modern client application
 │   ├── assets/                # Audio chimes, high-res posters, cinematic textures
 │   ├── app.js                 # Primary UI controllers, creator modal, command palette
@@ -164,11 +169,13 @@ luminix/
 │   ├── companion.html         # Wearable companion & device telemetry bridge
 │   ├── index.html             # Single-page application entrypoint
 │   └── styles.css             # Comprehensive design tokens, CRT scanlines, layouts
+├── mobile/                    # React Native cross-platform mobile bridge
 ├── tests/                     # Pytest automated test suite (Auth, Security, BMI)
 ├── .env.example               # Template for environment configuration
 ├── .gitignore                 # Watertight secret & artifact exclusion rules
 ├── LICENSE                    # MIT Open Source License
 ├── requirements.txt           # Python backend dependencies
+├── UPDATES.md                 # Real-time release changelog and tracking notes
 └── README.md                  # Project documentation
 ```
 
@@ -282,7 +289,7 @@ All 20 tests pass out of the box with zero external infrastructure required.
 
 ## 👤 Architect & Maintainer
 
-**Ram Charan Teja** ([@LUNO895](https://github.com/LUNO895))  
+**Luno** ([@LUNO895](https://github.com/LUNO895))  
 *Sole Creator, Full-Stack AI Architect & Computer Vision Practitioner*  
 📍 Hyderabad, India  
 ✉️ Contact: [luno97802@gmail.com](mailto:luno97802@gmail.com)
