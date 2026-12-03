@@ -443,8 +443,8 @@ def cook_suggest(payload: Dict[str, Any]) -> Dict[str, Any]:
                     catalog["recipes"] = [single]
                     catalog["ai_recipe"] = single
                     catalog["source"] = "gemini"
-        except Exception as exc:
-            catalog["gemini_error"] = str(exc)
+        except Exception:
+            catalog["ai_fallback_notice"] = "AI generation temporarily unavailable; showing curated offline recipes."
 
     return catalog
 

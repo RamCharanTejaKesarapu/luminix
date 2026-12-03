@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -13,7 +14,10 @@ try:
         HealthAuditEvent,
         HealthConnection,
         HealthSleepSession,
+        HealthSyncBatch,
+        HealthSyncCheckpoint,
         HealthSyncCursor,
+        HealthSyncError,
         HealthSyncJob,
         HealthWorkout,
         get_session,
@@ -29,7 +33,10 @@ except ImportError:
         HealthAuditEvent,
         HealthConnection,
         HealthSleepSession,
+        HealthSyncBatch,
+        HealthSyncCheckpoint,
         HealthSyncCursor,
+        HealthSyncError,
         HealthSyncJob,
         HealthWorkout,
         get_session,
@@ -79,18 +86,29 @@ class HealthSyncManager:
                 "startTime": item["start_time"].isoformat() if item["start_time"] else None,
                 "endTime": item["end_time"].isoformat() if item["end_time"] else None,
                 "source": item["source"],
+                "source_app": item.get("source_app"),
                 "device": item["device_id"],
+                "timezone_name": item.get("timezone_name") or "UTC",
                 "quality": item["quality"],
                 "external_id": HealthDeduplicationService.compute_dedup_key(item),
                 "metadata": item["metadata_json"],
             })
+
+        expanded_deleted_ids: List[str] = []
+        for raw_did in deleted_ids or []:
+            did = str(raw_did).strip()
+            if not did:
+                continue
+            expanded_deleted_ids.append(did)
+            if ":" not in did:
+                expanded_deleted_ids.append(f"{prov}:{did}"[:250])
 
         tok_exp_dt = parse_iso_utc(token_expires_at) if token_expires_at else None
         res = process_sync_batch(
             user_id=user_id,
             provider=prov,
             samples=engine_samples,
-            deleted_ids=deleted_ids or [],
+            deleted_ids=expanded_deleted_ids,
             cursor_token=cursor_token,
             permission_status=permission_status,
             token_expires_at=tok_exp_dt,
@@ -98,7 +116,7 @@ class HealthSyncManager:
 
         # Project sleep sessions, workouts, and daily activity sessions
         if res.get("success"):
-            HealthSyncManager._project_structured_sessions(user_id=user_id, provider=prov, items=norm_valid, deleted_ids=deleted_ids or [])
+            HealthSyncManager._project_structured_sessions(user_id=user_id, provider=prov, items=norm_valid, deleted_ids=expanded_deleted_ids)
 
         # Persist job history and update matching connection last_sync_at
         with get_session() as s:
@@ -340,3 +358,321 @@ class HealthSyncManager:
                 }
                 for j in rows
             ]
+
+    @staticmethod
+    def _canonical_provider(provider: str) -> str:
+        aliases = {
+            "apple_health": "healthkit",
+            "ios_healthkit": "healthkit",
+            "android_health_connect": "health_connect",
+            "google_health_connect": "health_connect",
+        }
+        p = (provider or "healthkit").lower().strip()
+        return aliases.get(p, p)
+
+    @staticmethod
+    def ingest_batch(
+        *,
+        user_id: str,
+        provider: str,
+        batch_id: str,
+        records: List[Dict[str, Any]],
+        idempotency_key: Optional[str] = None,
+        schema_version: str = "1.0",
+        cursor_token: Optional[str] = None,
+        anchor_value: Optional[str] = None,
+        deleted_ids: Optional[List[str]] = None,
+        sync_mode: str = "incremental",
+    ) -> Dict[str, Any]:
+        prov = HealthSyncManager._canonical_provider(provider)
+        idem = (idempotency_key or batch_id or "").strip()
+        bid = (batch_id or f"batch_{uuid.uuid4().hex[:14]}").strip()
+        t_start = time.perf_counter()
+
+        with get_session() as s:
+            existing = None
+            if idem:
+                existing = s.query(HealthSyncBatch).filter(HealthSyncBatch.idempotency_key == idem).first()
+            if not existing:
+                existing = s.query(HealthSyncBatch).filter(HealthSyncBatch.batch_id == bid).first()
+
+            if existing:
+                if existing.user_id != user_id:
+                    return {"forbidden": True, "detail": "Batch identifier belongs to a different user."}
+                return {
+                    **HealthSyncManager._batch_to_dict(existing),
+                    "idempotent_replay": True,
+                }
+
+        sync_res = HealthSyncManager.run_sync(
+            user_id=user_id,
+            provider=prov,
+            samples=records,
+            deleted_ids=deleted_ids or [],
+            cursor_token=cursor_token,
+            sync_mode=sync_mode,
+        )
+
+        now = datetime.now(timezone.utc)
+        rejected_items = sync_res.get("rejected") or []
+        inserted_c = int(sync_res.get("inserted", 0))
+        updated_c = int(sync_res.get("updated", 0))
+        dedup_c = int(sync_res.get("deduplicated", 0))
+        rej_c = int(sync_res.get("records_rejected", len(rejected_items)))
+
+        if not sync_res.get("success"):
+            status = "failed"
+        elif rej_c > 0 and (inserted_c + updated_c + dedup_c) > 0:
+            status = "partial"
+        elif rej_c > 0 and (inserted_c + updated_c + dedup_c) == 0:
+            status = "failed"
+        else:
+            status = "persisted"
+
+        latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        with get_session() as s:
+            batch_row = HealthSyncBatch(
+                batch_id=bid,
+                idempotency_key=idem or None,
+                user_id=user_id,
+                provider=prov,
+                schema_version=schema_version,
+                record_count=len(records),
+                inserted_count=inserted_c,
+                updated_count=updated_c,
+                deduplicated_count=dedup_c,
+                rejected_count=rej_c,
+                status=status,
+                cursor_token=cursor_token or sync_res.get("cursor_token"),
+                transfer_latency_ms=latency_ms,
+                created_at=now,
+                updated_at=now,
+            )
+            s.add(batch_row)
+
+            for err in rejected_items[:200]:
+                idx = int(err.get("index", 0)) if isinstance(err, dict) else 0
+                raw_rec = records[idx] if 0 <= idx < len(records) and isinstance(records[idx], dict) else {}
+                s.add(
+                    HealthSyncError(
+                        batch_id=bid,
+                        user_id=user_id,
+                        provider=prov,
+                        record_index=idx,
+                        source_record_id=raw_rec.get("source_record_id") or raw_rec.get("record_id") or raw_rec.get("external_id"),
+                        metric_type=raw_rec.get("metric_type") or raw_rec.get("metric"),
+                        error_code=str(err.get("reason", "validation_error"))[:64] if isinstance(err, dict) else "validation_error",
+                        error_message=str(err.get("reason", err))[:500] if isinstance(err, dict) else str(err)[:500],
+                        raw_excerpt_json={k: raw_rec[k] for k in ("metric_type", "metric", "unit", "value", "start_time", "timestamp") if k in raw_rec},
+                        created_at=now,
+                    )
+                )
+
+            cp = (
+                s.query(HealthSyncCheckpoint)
+                .filter(HealthSyncCheckpoint.user_id == user_id, HealthSyncCheckpoint.provider == prov)
+                .first()
+            )
+            if not cp:
+                cp = HealthSyncCheckpoint(user_id=user_id, provider=prov)
+                s.add(cp)
+            if cursor_token or sync_res.get("cursor_token"):
+                cp.cursor_token = cursor_token or sync_res.get("cursor_token")
+            if anchor_value is not None:
+                cp.anchor_value = anchor_value
+            cp.last_batch_id = bid
+            if status in ("persisted", "partial"):
+                cp.last_synced_at = now
+            cp.updated_at = now
+
+            s.commit()
+            s.refresh(batch_row)
+            out = HealthSyncManager._batch_to_dict(batch_row)
+
+        if status == "failed":
+            HealthNotificationService.emit_ws_event(
+                user_id,
+                "sync_failed",
+                {"batch_id": bid, "provider": prov, "rejected_count": rej_c},
+            )
+        elif inserted_c > 0:
+            try:
+                from automation.scheduler import enqueue_job
+                enqueue_job(
+                    user_id=user_id,
+                    job_type="ai_insights",
+                    payload={"provider": prov, "batch_id": bid, "inserted": inserted_c},
+                )
+            except Exception:
+                pass
+            HealthNotificationService.emit_ws_event(
+                user_id,
+                "dashboard_summary_updated",
+                {"batch_id": bid, "provider": prov, "inserted": inserted_c},
+            )
+
+        out["idempotent_replay"] = False
+        out["errors"] = rejected_items
+        return out
+
+    @staticmethod
+    def get_batch_status(user_id: str, batch_id: str) -> Optional[Dict[str, Any]]:
+        with get_session() as s:
+            row = (
+                s.query(HealthSyncBatch)
+                .filter(HealthSyncBatch.user_id == user_id, HealthSyncBatch.batch_id == batch_id)
+                .first()
+            )
+            if not row:
+                return None
+            errs = (
+                s.query(HealthSyncError)
+                .filter(HealthSyncError.user_id == user_id, HealthSyncError.batch_id == batch_id)
+                .order_by(HealthSyncError.record_index.asc())
+                .all()
+            )
+            out = HealthSyncManager._batch_to_dict(row)
+            out["errors"] = [
+                {
+                    "record_index": e.record_index,
+                    "source_record_id": e.source_record_id,
+                    "metric_type": e.metric_type,
+                    "error_code": e.error_code,
+                    "error_message": e.error_message,
+                }
+                for e in errs
+            ]
+            return out
+
+    @staticmethod
+    def list_batches(user_id: str, limit: int = 20) -> List[Dict[str, Any]]:
+        with get_session() as s:
+            rows = (
+                s.query(HealthSyncBatch)
+                .filter(HealthSyncBatch.user_id == user_id)
+                .order_by(HealthSyncBatch.created_at.desc())
+                .limit(min(max(1, limit), 100))
+                .all()
+            )
+            return [HealthSyncManager._batch_to_dict(r) for r in rows]
+
+    @staticmethod
+    def confirm_batch(user_id: str, batch_id: str) -> Optional[Dict[str, Any]]:
+        now = datetime.now(timezone.utc)
+        with get_session() as s:
+            row = (
+                s.query(HealthSyncBatch)
+                .filter(HealthSyncBatch.user_id == user_id, HealthSyncBatch.batch_id == batch_id)
+                .first()
+            )
+            if not row:
+                return None
+            row.status = "confirmed"
+            row.confirmed_at = now
+            row.updated_at = now
+            s.add(
+                HealthAuditEvent(
+                    user_id=user_id,
+                    event_type="batch_confirm",
+                    provider=row.provider,
+                    actor=user_id,
+                    details_json={"batch_id": batch_id, "inserted": row.inserted_count},
+                )
+            )
+            s.commit()
+            s.refresh(row)
+            out = HealthSyncManager._batch_to_dict(row)
+
+        HealthNotificationService.emit_ws_event(
+            user_id,
+            "batch_confirmed",
+            {"batch_id": batch_id, "provider": out["provider"]},
+        )
+        return out
+
+    @staticmethod
+    def get_checkpoint(user_id: str, provider: Optional[str] = None) -> Dict[str, Any]:
+        with get_session() as s:
+            q = s.query(HealthSyncCheckpoint).filter(HealthSyncCheckpoint.user_id == user_id)
+            if provider:
+                q = q.filter(HealthSyncCheckpoint.provider == HealthSyncManager._canonical_provider(provider))
+            rows = q.order_by(HealthSyncCheckpoint.updated_at.desc()).all()
+            items = [
+                {
+                    "provider": r.provider,
+                    "cursor_token": r.cursor_token,
+                    "anchor_value": r.anchor_value,
+                    "last_batch_id": r.last_batch_id,
+                    "last_synced_at": r.last_synced_at.isoformat() if r.last_synced_at else None,
+                    "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+                }
+                for r in rows
+            ]
+            return {"user_id": user_id, "checkpoints": items, "latest": items[0] if items else None}
+
+    @staticmethod
+    def get_sync_errors(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        with get_session() as s:
+            rows = (
+                s.query(HealthSyncError)
+                .filter(HealthSyncError.user_id == user_id)
+                .order_by(HealthSyncError.created_at.desc())
+                .limit(min(max(1, limit), 200))
+                .all()
+            )
+            return [
+                {
+                    "id": e.id,
+                    "batch_id": e.batch_id,
+                    "provider": e.provider,
+                    "record_index": e.record_index,
+                    "source_record_id": e.source_record_id,
+                    "metric_type": e.metric_type,
+                    "error_code": e.error_code,
+                    "error_message": e.error_message,
+                    "created_at": e.created_at.isoformat() if e.created_at else None,
+                }
+                for e in rows
+            ]
+
+    @staticmethod
+    def get_audit_log(user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        with get_session() as s:
+            rows = (
+                s.query(HealthAuditEvent)
+                .filter(HealthAuditEvent.user_id == user_id)
+                .order_by(HealthAuditEvent.created_at.desc())
+                .limit(min(max(1, limit), 200))
+                .all()
+            )
+            return [
+                {
+                    "id": a.id,
+                    "event_type": a.event_type,
+                    "provider": a.provider,
+                    "actor": a.actor,
+                    "details": a.details_json,
+                    "created_at": a.created_at.isoformat() if a.created_at else None,
+                }
+                for a in rows
+            ]
+
+    @staticmethod
+    def _batch_to_dict(row: HealthSyncBatch) -> Dict[str, Any]:
+        return {
+            "batch_id": row.batch_id,
+            "idempotency_key": row.idempotency_key,
+            "user_id": row.user_id,
+            "provider": row.provider,
+            "schema_version": row.schema_version,
+            "record_count": row.record_count,
+            "inserted": row.inserted_count,
+            "updated": row.updated_count,
+            "deduplicated": row.deduplicated_count,
+            "rejected": row.rejected_count,
+            "status": row.status,
+            "cursor_token": row.cursor_token,
+            "transfer_latency_ms": getattr(row, "transfer_latency_ms", None),
+            "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }

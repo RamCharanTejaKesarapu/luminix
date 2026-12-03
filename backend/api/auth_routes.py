@@ -486,6 +486,18 @@ def logout(response: Response) -> Dict[str, str]:
     return {"status": "ok", "message": "Successfully signed out"}
 
 
+@router.post("/refresh")
+def refresh_access_token(
+    response: Response,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> AuthResponse:
+    """Issue a refreshed JWT access token for an active non-revoked user session."""
+    db_user = get_user_by_id(int(current_user["id"]))
+    if not db_user:
+        raise HTTPException(status_code=401, detail="User session no longer active")
+    return _issue_token(db_user, response)
+
+
 # ── Google OAuth Endpoints ────────────────────────────────────────────────────
 
 @router.get("/google/login")

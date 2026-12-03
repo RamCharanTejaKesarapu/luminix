@@ -29,11 +29,15 @@ try:
         list_notifications,
         list_reports,
         mark_notification_read,
+        retry_pending_notifications,
     )
     from automation.scheduler import (
+        cancel_automation_job,
+        create_and_verify_database_backup,
         enqueue_job,
         get_control_center_snapshot,
         requeue_dead_letter_job,
+        run_database_maintenance,
         run_maintenance_cycle,
         run_pending_jobs,
         run_security_monitoring_sweep,
@@ -63,11 +67,15 @@ except ImportError:
         list_notifications,
         list_reports,
         mark_notification_read,
+        retry_pending_notifications,
     )
     from backend.automation.scheduler import (
+        cancel_automation_job,
+        create_and_verify_database_backup,
         enqueue_job,
         get_control_center_snapshot,
         requeue_dead_letter_job,
+        run_database_maintenance,
         run_maintenance_cycle,
         run_pending_jobs,
         run_security_monitoring_sweep,
@@ -116,12 +124,17 @@ class AutomationSettingsUpdateRequest(BaseModel):
     notify_daily_summary: Optional[bool] = None
     notify_sleep_summary: Optional[bool] = None
     notify_weekly_report: Optional[bool] = None
+    notify_monthly_report: Optional[bool] = None
     notify_sync_status: Optional[bool] = None
     notify_device_alerts: Optional[bool] = None
     notify_activity_reminders: Optional[bool] = None
     email_authorized: Optional[bool] = None
     push_enabled: Optional[bool] = None
     push_token: Optional[str] = Field(None, max_length=512)
+    quiet_hours_start: Optional[str] = Field(None, max_length=8)
+    quiet_hours_end: Optional[str] = Field(None, max_length=8)
+    insights_enabled: Optional[bool] = None
+    mask_sensitive_previews: Optional[bool] = None
     cooldown_minutes: Optional[int] = Field(None, ge=1, le=1440)
 
 
@@ -314,13 +327,13 @@ def create_automation_report(
 ) -> Dict[str, Any]:
     effective_uid = _resolve_authorized_user_id(req.user_id, current_user)
     report = generate_health_report(user_id=effective_uid, report_type=req.report_type)
-    if req.report_type == "weekly":
+    if req.report_type in ("weekly", "monthly"):
         dispatch_notification(
             user_id=effective_uid,
-            category="weekly_report",
-            title="Weekly Health Report Generated",
-            message=f"Weekly report ({report['period_start']} to {report['period_end']}) is ready.",
-            dedup_key=f"weekly_report:{effective_uid}:{report['period_start']}",
+            category=f"{req.report_type}_report",
+            title=f"{req.report_type.capitalize()} Health Report Generated",
+            message=f"{req.report_type.capitalize()} report ({report['period_start']} to {report['period_end']}) is ready.",
+            dedup_key=f"{req.report_type}_report:{effective_uid}:{report['period_start']}",
         )
     return report
 
@@ -380,6 +393,43 @@ def admin_retry_job(
         raise HTTPException(status_code=404, detail="Automation job not found")
     run_res = run_pending_jobs(limit=10)
     return {"requeued": job, "queue_run": run_res}
+
+
+@router.post("/admin/jobs/{job_id}/cancel")
+def admin_cancel_job(
+    job_id: int,
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Safely cancels a pending or retrying automation job."""
+    res = cancel_automation_job(job_id)
+    if not res.get("found"):
+        raise HTTPException(status_code=404, detail="Automation job not found")
+    return res
+
+
+@router.post("/admin/database/backup")
+def admin_trigger_backup(
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Runs an online SQLite backup and temporary restore integrity verification."""
+    return create_and_verify_database_backup()
+
+
+@router.get("/admin/database/health")
+def admin_database_health(
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Returns live SQLite connectivity, integrity check, table count, and storage size."""
+    snap = get_control_center_snapshot(is_admin=True)
+    return snap.get("database") or run_database_maintenance()
+
+
+@router.post("/admin/notifications/retry")
+def admin_retry_notifications(
+    _admin: Dict[str, Any] = Depends(require_admin),
+) -> Dict[str, Any]:
+    """Releases notifications deferred by quiet hours or scheduled for retry."""
+    return retry_pending_notifications(limit=50)
 
 
 @router.get("/admin/security-monitor")

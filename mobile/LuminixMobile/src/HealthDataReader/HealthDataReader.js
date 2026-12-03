@@ -5,17 +5,14 @@ import HealthKitAdapter from '../HealthKitAdapter/HealthKitAdapter';
 import PermissionManager from '../HealthPermissions/PermissionManager';
 
 class HealthDataReader {
-  constructor() {
-    this.platform = Platform.OS;
-  }
-
   getAdapter() {
-    if (this.platform === 'ios') return HealthKitAdapter;
-    if (this.platform === 'android') return HealthConnectAdapter;
+    if (Platform.OS === 'ios') return HealthKitAdapter;
+    if (Platform.OS === 'android') return HealthConnectAdapter;
     return null;
   }
 
   async readAllCurrentVitals(userId = 'default_user', sinceTimestamp = null) {
+    const os = Platform.OS;
     const adapter = this.getAdapter();
     if (!adapter) return [];
 
@@ -36,7 +33,7 @@ class HealthDataReader {
     };
 
     try {
-      if (this.platform === 'ios') {
+      if (os === 'ios') {
         if (!adapter.isInitialized) return [];
         const queries = [];
         if (categories.activity !== false) {
@@ -105,7 +102,7 @@ class HealthDataReader {
           );
         }
         await Promise.all(queries);
-      } else if (this.platform === 'android') {
+      } else if (os === 'android') {
         if (!adapter.isInitialized) return [];
         const timeRange = { operator: 'between', startTime, endTime };
         const queries = [];

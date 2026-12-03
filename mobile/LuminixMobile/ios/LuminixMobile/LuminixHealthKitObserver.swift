@@ -37,7 +37,7 @@ class LuminixHealthKitObserver: RCTEventEmitter {
       return
     }
 
-    let sampleIdentifiers: [HKQuantityTypeIdentifier] = [
+    var sampleTypes: [HKSampleType] = [
       .stepCount,
       .distanceWalkingRunning,
       .activeEnergyBurned,
@@ -45,26 +45,31 @@ class LuminixHealthKitObserver: RCTEventEmitter {
       .restingHeartRate,
       .heartRateVariabilitySDNN,
       .oxygenSaturation,
+      .respiratoryRate,
+      .bloodPressureSystolic,
       .bodyMass,
-    ]
+    ].compactMap { HKObjectType.quantityType(forIdentifier: $0) }
 
-    for identifier in sampleIdentifiers {
-      guard let quantityType = HKObjectType.quantityType(forIdentifier: identifier) else {
-        continue
-      }
-      let query = HKObserverQuery(sampleType: quantityType, predicate: nil) { [weak self] _, completionHandler, error in
+    if let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
+      sampleTypes.append(sleepType)
+    }
+    sampleTypes.append(HKObjectType.workoutType())
+
+    for sampleType in sampleTypes {
+      let typeId = sampleType.identifier
+      let query = HKObserverQuery(sampleType: sampleType, predicate: nil) { [weak self] _, completionHandler, error in
         if error == nil, let self = self, self.hasListeners {
           self.sendEvent(
             withName: "LuminixHealthKitSampleUpdated",
-            body: ["identifier": identifier.rawValue, "timestamp": ISO8601DateFormatter().string(from: Date())]
+            body: ["identifier": typeId, "timestamp": ISO8601DateFormatter().string(from: Date())]
           )
         }
         completionHandler()
       }
       healthStore.execute(query)
-      healthStore.enableBackgroundDelivery(for: quantityType, frequency: .hourly) { _, _ in }
+      healthStore.enableBackgroundDelivery(for: sampleType, frequency: .hourly) { _, _ in }
     }
 
-    resolve(["supported": true, "registered_types": sampleIdentifiers.count])
+    resolve(["supported": true, "registered_types": sampleTypes.count])
   }
 }

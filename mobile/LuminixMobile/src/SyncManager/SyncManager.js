@@ -1,5 +1,6 @@
 import { AppState, Platform } from 'react-native';
 import AuthManager from '../Authentication/AuthManager';
+import SecureTransferManager from '../bridge/SecureTransferManager';
 import HealthConnectAdapter from '../HealthConnectAdapter/HealthConnectAdapter';
 import HealthDataReader from '../HealthDataReader/HealthDataReader';
 import HealthDataValidator from '../HealthDataValidator/HealthDataValidator';
@@ -45,7 +46,6 @@ class SyncManager {
       method: 'POST',
       headers: AuthManager.getHeaders(),
       body: JSON.stringify({
-        user_id: AuthManager.userId,
         provider,
         device_name: deviceName,
         device_type: 'smartphone_health_hub',
@@ -63,7 +63,7 @@ class SyncManager {
     if (!this.appStateSubscription) {
       this.appStateSubscription = AppState.addEventListener('change', (nextState) => {
         if (nextState === 'active' && !this.authHalted) {
-          this.syncNow().catch(() => null);
+          this.syncNow('incremental').catch(() => null);
         }
       });
     }
@@ -100,38 +100,62 @@ class SyncManager {
     this.isSyncing = true;
     const provider = this._activeProviderId();
     try {
-      this.emitProgress('reading', 'Reading permitted health records...', 20);
-      const watermark = await LocalHealthDB.getLastSyncWatermark();
+      this.emitProgress('reading', 'Checking permissions & reading health records...', 20);
+      const checkpoint = await SecureTransferManager.fetchCheckpoint(provider).catch(() => null);
+      const watermark = (await LocalHealthDB.getLastSyncWatermark()) || null;
       const rawRecords = await HealthDataReader.readAllCurrentVitals(AuthManager.userId, watermark);
 
-      this.emitProgress('validating', 'Validating & normalizing metrics...', 45);
+      this.emitProgress('validating', 'Validating & normalizing records...', 45);
       const { valid, rejected } = HealthDataValidator.filterValidRecords(rawRecords);
       if (valid.length) {
         await LocalHealthDB.enqueueRecords(valid);
       }
 
+      let cursorToken = checkpoint?.cursor_token || null;
+      let anchorPayload = checkpoint?.anchor_value || null;
       if (Platform.OS === 'android') {
-        const prevToken = await LocalHealthDB.getChangesToken();
+        const prevToken = (await LocalHealthDB.getChangesToken()) || cursorToken;
         const delta = await HealthConnectAdapter.readChanges(prevToken);
         if (delta.nextChangesToken) {
+          cursorToken = delta.nextChangesToken;
           await LocalHealthDB.saveChangesToken(delta.nextChangesToken);
         }
-        const deletedIds = (delta.changes || [])
-          .filter((c) => c.type === 'Deletion' || c.recordId)
-          .map((c) => c.recordId)
-          .filter(Boolean);
-        if (deletedIds.length) {
-          await LocalHealthDB.enqueueDeletions(deletedIds);
+        if (Array.isArray(delta.deletedRecordIds) && delta.deletedRecordIds.length) {
+          await LocalHealthDB.enqueueDeletions(delta.deletedRecordIds);
+        }
+        if (Array.isArray(delta.changes) && delta.changes.length && delta.changes[0]?.metric_type) {
+          const { valid: deltaValid } = HealthDataValidator.filterValidRecords(delta.changes);
+          if (deltaValid.length) await LocalHealthDB.enqueueRecords(deltaValid);
+        }
+      } else if (Platform.OS === 'ios') {
+        let prevAnchors = await LocalHealthDB.getHealthKitAnchors();
+        if ((!prevAnchors || !Object.keys(prevAnchors).length) && checkpoint?.anchor_value) {
+          try {
+            prevAnchors = JSON.parse(checkpoint.anchor_value);
+          } catch (_e) {
+            prevAnchors = {};
+          }
+        }
+        const delta = await HealthKitAdapter.fetchAnchoredDeltaAll(prevAnchors);
+        if (delta.nextAnchors && Object.keys(delta.nextAnchors).length) {
+          anchorPayload = JSON.stringify(delta.nextAnchors);
+          await LocalHealthDB.saveHealthKitAnchors(delta.nextAnchors);
+        }
+        if (Array.isArray(delta.deletedRecordIds) && delta.deletedRecordIds.length) {
+          await LocalHealthDB.enqueueDeletions(delta.deletedRecordIds);
+        }
+        if (Array.isArray(delta.upsertedRecords) && delta.upsertedRecords.length) {
+          const { valid: deltaValid } = HealthDataValidator.filterValidRecords(delta.upsertedRecords);
+          if (deltaValid.length) await LocalHealthDB.enqueueRecords(deltaValid);
         }
       }
 
-      this.emitProgress('uploading', 'Synchronizing with Luminix Health Bridge...', 75);
-      const queued = await LocalHealthDB.getUnsyncedRecords(150);
+      this.emitProgress('uploading', 'Transferring bounded batches to Luminix...', 70);
+      const queued = await LocalHealthDB.getUnsyncedRecords(300);
       const pendingDeletions = await LocalHealthDB.getPendingDeletions();
-      const cursorToken = Platform.OS === 'android' ? await LocalHealthDB.getChangesToken() : null;
 
       if (!queued.length && !pendingDeletions.length) {
-        this.emitProgress('idle', 'No new health records found since last watermark.', 100);
+        this.emitProgress('idle', 'No new health records found since last checkpoint.', 100);
         return {
           status: 'no_new_records',
           provider,
@@ -140,37 +164,37 @@ class SyncManager {
         };
       }
 
-      const response = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync`, {
-        method: 'POST',
-        headers: AuthManager.getHeaders(),
-        body: JSON.stringify({
-          user_id: AuthManager.userId,
-          provider,
-          samples: queued,
-          deleted_ids: pendingDeletions,
-          cursor_token: cursorToken,
-          sync_mode: syncMode,
-        }),
+      const transfer = await SecureTransferManager.uploadChunkedBatches({
+        provider,
+        records: queued,
+        deletedIds: pendingDeletions,
+        cursor: cursorToken,
+        anchor: anchorPayload,
+        syncMode,
+        onProgress: (pct, msg) => this.emitProgress('uploading', msg, 70 + Math.round(pct * 0.28)),
       });
 
-      if (response.status === 401 || response.status === 403) {
+      if (transfer.status === 'auth_error') {
         this.authHalted = true;
-        throw new Error(`Authentication error (${response.status})`);
-      }
-      if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`Sync HTTP ${response.status}: ${errBody}`);
+        throw new Error('Authentication rejected or expired (401/403). Sign in again to resume sync.');
       }
 
-      const data = await response.json();
-      await LocalHealthDB.acknowledgeSynced(queued.length, data.synced_at || new Date().toISOString());
-      if (pendingDeletions.length) {
-        await LocalHealthDB.clearPendingDeletions();
-      }
       await LocalHealthDB.saveRetryState({ attempts: 0, nextRetryAt: 0 });
-      this.lastSyncResult = data;
-      this.emitProgress('complete', `Synced ${data.inserted || 0} new / ${data.deduplicated || 0} deduped records`, 100);
-      return data;
+      this.lastSyncResult = transfer;
+      this.emitProgress(
+        'complete',
+        `Transferred +${transfer.totalInserted} new / ${transfer.totalDeduplicated} deduped`,
+        100
+      );
+      return {
+        status: transfer.status,
+        provider,
+        inserted: transfer.totalInserted,
+        deduplicated: transfer.totalDeduplicated,
+        rejected: transfer.totalRejected + rejected.length,
+        batches: transfer.batches,
+        synced_at: new Date().toISOString(),
+      };
     } catch (e) {
       const prev = await LocalHealthDB.getRetryState();
       const attempts = (prev?.attempts || 0) + 1;
@@ -202,22 +226,14 @@ class SyncManager {
       const records = await HealthDataReader.readAllCurrentVitals(AuthManager.userId, startIso);
       const { valid } = HealthDataValidator.filterValidRecords(records);
       if (valid.length) {
-        const res = await fetch(`${AuthManager.apiBaseUrl}/api/health/sync`, {
-          method: 'POST',
-          headers: AuthManager.getHeaders(),
-          body: JSON.stringify({
-            user_id: AuthManager.userId,
-            provider,
-            samples: valid,
-            sync_mode: 'backfill',
-          }),
+        const res = await SecureTransferManager.uploadChunkedBatches({
+          provider,
+          records: valid,
+          syncMode: 'backfill',
         });
-        if (res.ok) {
-          const data = await res.json();
-          totalSummary.inserted += data.inserted || 0;
-          totalSummary.deduplicated += data.deduplicated || 0;
-          totalSummary.rejected += data.rejected || 0;
-        }
+        totalSummary.inserted += res.totalInserted || 0;
+        totalSummary.deduplicated += res.totalDeduplicated || 0;
+        totalSummary.rejected += res.totalRejected || 0;
       }
       totalSummary.chunks += 1;
     }
@@ -228,7 +244,7 @@ class SyncManager {
   async clearAuthHaltAndSync() {
     this.authHalted = false;
     await LocalHealthDB.saveRetryState({ attempts: 0, nextRetryAt: 0 });
-    return this.syncNow();
+    return this.syncNow('manual');
   }
 
   startBackgroundSync(intervalMinutes = 15) {

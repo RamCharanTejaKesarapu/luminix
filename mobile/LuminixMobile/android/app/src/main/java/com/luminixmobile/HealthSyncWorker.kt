@@ -8,8 +8,10 @@ import androidx.work.WorkerParameters
 import com.facebook.react.HeadlessJsTaskService
 
 /**
- * Periodic WorkManager worker that verifies Health Connect SDK availability
- * and notifies Luminix's JS SyncManager when background read permission is active.
+ * WorkManager CoroutineWorker for Android Health Connect background sync.
+ * Verifies SDK availability & granted permissions (detecting revocations),
+ * then triggers Headless JS sync with exponential retry backoff on transient errors.
+ * Note: Android OS scheduling constraints (Doze / OEM battery savers) govern actual timing.
  */
 class HealthSyncWorker(
   private val appContext: Context,
@@ -21,14 +23,29 @@ class HealthSyncWorker(
     if (sdkStatus != HealthConnectClient.SDK_AVAILABLE) {
       return Result.retry()
     }
+
     return try {
-      val serviceIntent = Intent(appContext, HeadlessJsTaskService::class.java)
-      serviceIntent.putExtra("task", "LuminixBackgroundHealthSync")
+      val hc = HealthConnectClient.getOrCreate(appContext)
+      val granted = hc.permissionController.getGrantedPermissions()
+      val prefs = appContext.getSharedPreferences("luminix_health_bridge", Context.MODE_PRIVATE)
+      if (granted.isEmpty()) {
+        prefs.edit().putBoolean("permissions_revoked", true).apply()
+        return Result.success()
+      }
+
+      prefs.edit()
+          .putBoolean("permissions_revoked", false)
+          .putLong("last_worker_wakeup_ms", System.currentTimeMillis())
+          .apply()
+
+      val serviceIntent = Intent(appContext, HeadlessJsTaskService::class.java).apply {
+        putExtra("task", "LuminixBackgroundHealthSync")
+        putExtra("grantedCount", granted.size)
+      }
       appContext.startService(serviceIntent)
       Result.success()
     } catch (_: Exception) {
-      // Background JS task service requires foreground/device testing on Android 12+
-      Result.success()
+      Result.retry()
     }
   }
 }

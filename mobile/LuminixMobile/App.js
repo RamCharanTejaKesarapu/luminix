@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SafeAreaView, StatusBar } from 'react-native';
 import AuthManager from './src/Authentication/AuthManager';
+import UniversalHealthBridge from './src/bridge/UniversalHealthBridge';
 import SyncManager from './src/SyncManager/SyncManager';
 import WebSocketManager from './src/WebSocketManager/WebSocketManager';
 import AppNavigator from './src/navigation/AppNavigator';
@@ -25,8 +26,12 @@ export default function App() {
       }
     })();
 
-    SyncManager.setProgressListener((progress) => {
+    const unsubSync = UniversalHealthBridge.subscribeSyncEvents((progress) => {
       if (mounted) setSyncProgress(progress);
+    });
+
+    const unsubNative = UniversalHealthBridge.subscribeNativeHealthUpdates(() => {
+      UniversalHealthBridge.startSynchronization('background').catch(() => null);
     });
 
     const unsubWs = WebSocketManager.addListener((event) => {
@@ -36,6 +41,8 @@ export default function App() {
 
     return () => {
       mounted = false;
+      unsubSync();
+      unsubNative();
       unsubWs();
       SyncManager.teardownAutoSync();
       WebSocketManager.disconnect();

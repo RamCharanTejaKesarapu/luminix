@@ -1,7 +1,10 @@
 package com.luminixmobile
 
 import android.app.Application
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.facebook.react.PackageList
@@ -20,7 +23,9 @@ class MainApplication : Application(), ReactApplication {
   override val reactNativeHost: ReactNativeHost =
       object : DefaultReactNativeHost(this) {
         override fun getPackages(): List<ReactPackage> =
-            PackageList(this).packages
+            PackageList(this).packages.apply {
+              add(LuminixHealthConnectPackage())
+            }
 
         override fun getJSMainModuleName(): String = "index"
 
@@ -43,13 +48,21 @@ class MainApplication : Application(), ReactApplication {
   }
 
   private fun schedulePeriodicHealthBridgeSync() {
+    val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .setRequiresBatteryNotLow(true)
+        .build()
+
     val syncWork = PeriodicWorkRequestBuilder<HealthSyncWorker>(15, TimeUnit.MINUTES)
-      .addTag("luminix_health_bridge_sync")
-      .build()
+        .setConstraints(constraints)
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .addTag("luminix_health_bridge_sync")
+        .build()
+
     WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-      "luminix_health_bridge_periodic_sync",
-      ExistingPeriodicWorkPolicy.KEEP,
-      syncWork
+        "luminix_health_bridge_periodic_sync",
+        ExistingPeriodicWorkPolicy.KEEP,
+        syncWork
     )
   }
 }

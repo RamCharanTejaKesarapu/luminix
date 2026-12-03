@@ -8,6 +8,7 @@ import { COLORS, SHARED_STYLES } from '../theme';
 export default function AndroidHealthConnectScreen({ navigate }) {
   const [sdkInfo, setSdkInfo] = useState({ available: false, status: 'CHECKING' });
   const [grantedList, setGrantedList] = useState([]);
+  const [revokedList, setRevokedList] = useState([]);
   const [statusMessage, setStatusMessage] = useState('');
 
   const refresh = async () => {
@@ -17,6 +18,8 @@ export default function AndroidHealthConnectScreen({ navigate }) {
       await HealthConnectAdapter.initialize();
       const granted = await HealthConnectAdapter.getGrantedPermissions();
       setGrantedList(granted);
+      const rev = await HealthConnectAdapter.detectRevokedPermissions(['Steps', 'HeartRate', 'SleepSession']);
+      setRevokedList(rev?.revoked || []);
     }
   };
 
@@ -50,6 +53,11 @@ export default function AndroidHealthConnectScreen({ navigate }) {
             ? `Ready. Granted record types: ${grantedList.length}`
             : 'Requires Android device with Health Connect SDK available or updated.'}
         </Text>
+        {revokedList.length > 0 && (
+          <Text style={[SHARED_STYLES.metaText, { color: COLORS.gold, marginTop: 6 }]}>
+            Permissions missing or revoked: {revokedList.join(', ')}. Re-authorize below.
+          </Text>
+        )}
         {sdkInfo.actionRequired === 'install_or_update_health_connect_play_store' && (
           <TouchableOpacity
             style={SHARED_STYLES.btnSecondary}

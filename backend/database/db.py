@@ -249,6 +249,63 @@ class HealthSyncJob(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class HealthSyncBatch(Base):
+    """Chunked mobile-to-backend transfer batch ledger with idempotency tracking."""
+
+    __tablename__ = "health_sync_batches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(String(128), unique=True, nullable=False, index=True)
+    idempotency_key = Column(String(160), unique=True, nullable=True, index=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    schema_version = Column(String(16), default="1.0")
+    record_count = Column(Integer, default=0)
+    inserted_count = Column(Integer, default=0)
+    updated_count = Column(Integer, default=0)
+    deduplicated_count = Column(Integer, default=0)
+    rejected_count = Column(Integer, default=0)
+    status = Column(String(32), default="persisted", index=True)
+    cursor_token = Column(Text, nullable=True)
+    transfer_latency_ms = Column(Float, nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthSyncCheckpoint(Base):
+    """Per-user, per-provider incremental sync cursor/anchor and watermark state."""
+
+    __tablename__ = "health_sync_checkpoints"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    cursor_token = Column(Text, nullable=True)
+    anchor_value = Column(Text, nullable=True)
+    last_batch_id = Column(String(128), nullable=True)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class HealthSyncError(Base):
+    """Per-record validation and ingestion error log tied to a batch upload."""
+
+    __tablename__ = "health_sync_errors"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(String(128), nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, default="default", index=True)
+    provider = Column(String(64), nullable=False, index=True)
+    record_index = Column(Integer, default=0)
+    source_record_id = Column(String(256), nullable=True)
+    metric_type = Column(String(64), nullable=True)
+    error_code = Column(String(64), nullable=False)
+    error_message = Column(Text, nullable=False)
+    raw_excerpt_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
 class HealthDataSource(Base):
     """Registered source apps/devices contributing health records with priority rules."""
 
@@ -358,12 +415,17 @@ class UserAutomationSettings(Base):
     notify_daily_summary = Column(Integer, default=1)
     notify_sleep_summary = Column(Integer, default=1)
     notify_weekly_report = Column(Integer, default=1)
+    notify_monthly_report = Column(Integer, default=1)
     notify_sync_status = Column(Integer, default=1)
     notify_device_alerts = Column(Integer, default=1)
     notify_activity_reminders = Column(Integer, default=1)
     email_authorized = Column(Integer, default=0)
     push_enabled = Column(Integer, default=0)
     push_token = Column(String(512), nullable=True)
+    quiet_hours_start = Column(String(8), nullable=True)
+    quiet_hours_end = Column(String(8), nullable=True)
+    insights_enabled = Column(Integer, default=1)
+    mask_sensitive_previews = Column(Integer, default=1)
     cooldown_minutes = Column(Integer, default=120)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
@@ -377,7 +439,7 @@ class AutomationJob(Base):
     job_type = Column(String(64), nullable=False, index=True)
     user_id = Column(String(128), nullable=False, default="system", index=True)
     idempotency_key = Column(String(128), unique=True, nullable=True, index=True)
-    status = Column(String(32), default="pending", index=True)  # pending, running, completed, retrying, failed, dead_letter
+    status = Column(String(32), default="pending", index=True)  # pending, running, completed, retrying, failed, dead_letter, cancelled
     attempts = Column(Integer, default=0)
     max_attempts = Column(Integer, default=5)
     payload_json = Column(JSON, nullable=True)
@@ -390,6 +452,25 @@ class AutomationJob(Base):
     locked_by = Column(String(64), nullable=True)
     dead_lettered = Column(Integer, default=0, index=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class AutomationExecution(Base):
+    """Per-attempt task execution log for job observability, retries, and latency telemetry."""
+
+    __tablename__ = "automation_executions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    job_id = Column(Integer, nullable=False, index=True)
+    job_type = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(128), nullable=False, default="system", index=True)
+    worker_id = Column(String(64), nullable=True)
+    attempt_number = Column(Integer, default=1)
+    status = Column(String(32), nullable=False, index=True)  # completed, retrying, dead_letter, cancelled
+    duration_ms = Column(Float, nullable=True)
+    error_category = Column(String(64), nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=False)
+    finished_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
 
 class AutomationInsight(Base):
@@ -406,11 +487,14 @@ class AutomationInsight(Base):
     severity = Column(String(32), default="info")
     source = Column(String(32), default="rule_engine")  # rule_engine, luna_gemini
     data_period = Column(String(64), nullable=True)
+    confidence = Column(Float, nullable=True)
+    data_quality = Column(String(32), default="medium")
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
 
 class AutomationNotification(Base):
-    """Event-driven user notifications with cooldown and deduplication tracking."""
+    """Event-driven user notifications with cooldown, quiet hours, retry, and deduplication tracking."""
 
     __tablename__ = "automation_notifications"
 
@@ -421,7 +505,11 @@ class AutomationNotification(Base):
     title = Column(String(200), nullable=False)
     message = Column(Text, nullable=False)
     dedup_key = Column(String(128), nullable=True, index=True)
-    status = Column(String(32), default="delivered", index=True)  # queued, delivered, suppressed_cooldown, skipped_disabled, failed
+    status = Column(String(32), default="delivered", index=True)  # queued, delivered, suppressed_cooldown, deferred_quiet_hours, retrying, failed
+    attempts = Column(Integer, default=1)
+    next_retry_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(Text, nullable=True)
+    preview_masked = Column(Integer, default=1)
     read_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
@@ -441,12 +529,28 @@ class AutomationReport(Base):
     generated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
 
+class DatabaseBackupRecord(Base):
+    """Automated SQLite backup & restore verification ledger for Control Center observability."""
+
+    __tablename__ = "database_backups"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    backup_path = Column(String(512), nullable=False)
+    sha256_checksum = Column(String(64), nullable=False)
+    size_bytes = Column(Integer, default=0)
+    integrity_status = Column(String(32), default="verified")
+    restore_tested = Column(Integer, default=1)
+    tables_verified = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
 _engine = None
 _SessionLocal: Optional[sessionmaker] = None
+_active_db_path: Optional[Path] = None
 
 
 def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
-    global _engine, _SessionLocal
+    global _engine, _SessionLocal, _active_db_path
     import os
     import shutil
 
@@ -467,45 +571,99 @@ def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
         path = Path("/tmp") / path.name
         path.parent.mkdir(parents=True, exist_ok=True)
 
+    _active_db_path = path
     _engine = create_engine(f"sqlite:///{path}", future=True, echo=False)
     Base.metadata.create_all(_engine, checkfirst=True)
 
-    # Automatic SQLite schema migration for missing columns
+    # Automatic SQLite schema migration for missing columns across existing & new tables
+    schema_additions = {
+        "users": [
+            ("last_login", "DATETIME"),
+            ("bio", "VARCHAR(512)"),
+            ("profile_data", "JSON"),
+            ("token_version", "INTEGER DEFAULT 1"),
+            ("role", "VARCHAR(32) DEFAULT 'user'"),
+        ],
+        "health_samples": [
+            ("external_id", "VARCHAR(255)"),
+            ("is_deleted", "INTEGER DEFAULT 0"),
+            ("updated_at", "DATETIME"),
+            ("metadata_json", "JSON"),
+            ("timezone_name", "VARCHAR(64) DEFAULT 'UTC'"),
+            ("source_app", "VARCHAR(128)"),
+        ],
+        "health_sync_batches": [
+            ("transfer_latency_ms", "FLOAT"),
+        ],
+        "user_automation_settings": [
+            ("notify_monthly_report", "INTEGER DEFAULT 1"),
+            ("quiet_hours_start", "VARCHAR(8)"),
+            ("quiet_hours_end", "VARCHAR(8)"),
+            ("insights_enabled", "INTEGER DEFAULT 1"),
+            ("mask_sensitive_previews", "INTEGER DEFAULT 1"),
+        ],
+        "automation_insights": [
+            ("confidence", "FLOAT"),
+            ("data_quality", "VARCHAR(32) DEFAULT 'medium'"),
+            ("expires_at", "DATETIME"),
+        ],
+        "automation_notifications": [
+            ("attempts", "INTEGER DEFAULT 1"),
+            ("next_retry_at", "DATETIME"),
+            ("last_error", "TEXT"),
+            ("preview_masked", "INTEGER DEFAULT 1"),
+        ],
+    }
     try:
         with _engine.connect() as conn:
             from sqlalchemy import text
-            cursor = conn.execute(text("PRAGMA table_info(users)"))
-            columns = {row[1] for row in cursor.fetchall()}
-            if "last_login" not in columns:
-                conn.execute(text("ALTER TABLE users ADD COLUMN last_login DATETIME"))
-            if "bio" not in columns:
-                conn.execute(text("ALTER TABLE users ADD COLUMN bio VARCHAR(512)"))
-            if "profile_data" not in columns:
-                conn.execute(text("ALTER TABLE users ADD COLUMN profile_data JSON"))
-            if "token_version" not in columns:
-                conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"))
-            if "role" not in columns:
-                conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(32) DEFAULT 'user'"))
-
-            hs_cursor = conn.execute(text("PRAGMA table_info(health_samples)"))
-            hs_columns = {row[1] for row in hs_cursor.fetchall()}
-            if "external_id" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN external_id VARCHAR(255)"))
-            if "is_deleted" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN is_deleted INTEGER DEFAULT 0"))
-            if "updated_at" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN updated_at DATETIME"))
-            if "metadata_json" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN metadata_json JSON"))
-            if "timezone_name" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN timezone_name VARCHAR(64) DEFAULT 'UTC'"))
-            if "source_app" not in hs_columns:
-                conn.execute(text("ALTER TABLE health_samples ADD COLUMN source_app VARCHAR(128)"))
+            for tbl, col_defs in schema_additions.items():
+                existing_cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({tbl})")).fetchall()}
+                for col_name, col_ddl in col_defs:
+                    if col_name not in existing_cols:
+                        conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_ddl}"))
             conn.commit()
     except Exception:
         pass
 
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, class_=Session)
+
+
+def get_active_db_path() -> Optional[Path]:
+    """Returns the currently bound SQLite database file path."""
+    return _active_db_path
+
+
+def run_health_bridge_migrations(db_path: str | Path = "./data/health_intel.sqlite") -> Dict[str, Any]:
+    """Explicit idempotent migration entry point for Universal Health & Automation schema."""
+    init_db(db_path)
+    return {
+        "status": "migrated",
+        "tables": [
+            "health_connections",
+            "health_samples",
+            "health_permissions",
+            "health_sleep_sessions",
+            "health_activity_sessions",
+            "health_workouts",
+            "health_sync_jobs",
+            "health_sync_batches",
+            "health_sync_checkpoints",
+            "health_sync_errors",
+            "health_sync_cursors",
+            "health_data_sources",
+            "health_audit_events",
+            "health_oauth_tokens",
+            "health_aggregates",
+            "user_automation_settings",
+            "automation_jobs",
+            "automation_executions",
+            "automation_insights",
+            "automation_notifications",
+            "automation_reports",
+            "database_backups",
+        ],
+    }
 
 
 def _get_session() -> Session:
@@ -813,6 +971,9 @@ def delete_user_account(user_id: int) -> bool:
             HealthActivitySession,
             HealthWorkout,
             HealthSyncJob,
+            HealthSyncBatch,
+            HealthSyncCheckpoint,
+            HealthSyncError,
             HealthDataSource,
             HealthAuditEvent,
             HealthOAuthToken,
@@ -820,6 +981,7 @@ def delete_user_account(user_id: int) -> bool:
             HealthAggregate,
             UserAutomationSettings,
             AutomationJob,
+            AutomationExecution,
             AutomationInsight,
             AutomationNotification,
             AutomationReport,

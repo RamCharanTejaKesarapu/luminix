@@ -156,6 +156,7 @@ window.nav = function(view) {
         'food-tracker': 'Food & Hydration Intelligence Tracker | Luminix',
         'luna': 'Luna AI & Clinical Studio — Health Intelligence & Reporting | Luminix',
         'connect': 'Connect with Lumi — Wearable & Health Hardware Hub | Luminix',
+        'control-center': 'Automation Control Center — Ecosystem Telemetry | Luminix',
         'export': 'Luna AI & Clinical Studio — Health Intelligence & Reporting | Luminix',
         'privacy': 'Privacy Policy — Zero-Leak Telemetry Covenant | Luminix',
         'terms': 'Terms of Service — Biomechanical Telemetry Covenant | Luminix',
@@ -170,6 +171,7 @@ window.nav = function(view) {
         'food-tracker': (typeof t === 'function' ? t('nav.foodHydration') : 'Food & Hydration Intelligence'),
         'luna': (typeof t === 'function' ? t('nav.lunaAIClinical') : 'Luna AI & Clinical Studio'),
         'connect': (typeof t === 'function' ? t('nav.connectWearables') : 'Connect with Lumi (Wearables & Mobile)'),
+        'control-center': 'Automation Control Center',
         'export': (typeof t === 'function' ? t('nav.lunaAIClinical') : 'Luna AI & Clinical Studio'),
         'privacy': 'Zero-Leak Privacy Covenant',
         'terms': 'Biomechanical Terms of Service',
@@ -227,7 +229,11 @@ window.nav = function(view) {
         case 'bmi': window.renderBMIView?.(container); break;
         case 'food-tracker': window.renderFoodTrackerView?.(container); break;
         case 'luna': renderLuna(container); break;
-        case 'connect': window.renderWearableHub?.(container); break;
+        case 'connect':
+            window.renderWearableHub?.(container);
+            setTimeout(() => window.LuminixAutomation?.refresh?.(), 150);
+            break;
+        case 'control-center': window.LuminixAutomation?.renderControlCenter?.(container); break;
         case 'export': renderLuna(container); break;
         case 'privacy': renderPrivacyView(container); break;
         case 'terms': renderTermsView(container); break;

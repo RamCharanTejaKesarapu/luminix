@@ -46,6 +46,7 @@ CATEGORY_SETTING_MAP = {
     "daily_summary": "daily_summary",
     "sleep_summary": "sleep_summary",
     "weekly_report": "weekly_report",
+    "monthly_report": "monthly_report",
     "sync_completed": "sync_status",
     "sync_failed": "sync_status",
     "device_disconnected": "device_alerts",
@@ -53,6 +54,55 @@ CATEGORY_SETTING_MAP = {
     "data_quality": "device_alerts",
     "activity_reminder": "activity_reminders",
 }
+
+
+def _is_in_quiet_hours(
+    tz_name: str,
+    quiet_start: Optional[str],
+    quiet_end: Optional[str],
+    now_utc: datetime,
+) -> Optional[datetime]:
+    """
+    Checks whether local time in `tz_name` falls inside `[quiet_start, quiet_end]`.
+    Returns the UTC timestamp when quiet hours end if currently inside quiet hours; else None.
+    """
+    if not quiet_start or not quiet_end:
+        return None
+    try:
+        tz = ZoneInfo(tz_name or "UTC")
+    except Exception:
+        tz = ZoneInfo("UTC")
+
+    local_now = now_utc.astimezone(tz)
+    try:
+        sh, sm = (int(x) for x in quiet_start.split(":", 1))
+        eh, em = (int(x) for x in quiet_end.split(":", 1))
+    except Exception:
+        return None
+
+    now_min = local_now.hour * 60 + local_now.minute
+    start_min = sh * 60 + sm
+    end_min = eh * 60 + em
+
+    if start_min == end_min:
+        return None
+    in_quiet = (
+        (start_min <= now_min < end_min)
+        if start_min < end_min
+        else (now_min >= start_min or now_min < end_min)
+    )
+    if not in_quiet:
+        return None
+
+    end_local = local_now.replace(hour=eh, minute=em, second=0, microsecond=0)
+    if now_min >= end_min:
+        end_local = end_local + timedelta(days=1)
+    return end_local.astimezone(timezone.utc)
+
+
+def _redact_preview(title: str) -> str:
+    """Prevents raw health values from leaking on lock-screen push or email previews."""
+    return f"Luminix update: {title[:64]} (open app to view private details)"
 
 
 def dispatch_notification(
@@ -63,10 +113,12 @@ def dispatch_notification(
     message: str,
     dedup_key: Optional[str] = None,
     channels: Optional[List[str]] = None,
+    reference_time: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """
     Event-driven notification dispatcher enforcing user opt-in toggles,
-    cooldown windows, deduplication, and explicit email authorization.
+    timezone-aware quiet hours, cooldown windows, deduplication, preview privacy,
+    and explicit email authorization.
     """
     settings = get_or_create_settings(user_id)
     notif_prefs = settings["notifications"]
@@ -75,9 +127,16 @@ def dispatch_notification(
         return {"dispatched": False, "status": "skipped_disabled", "category": category}
 
     cooldown_min = max(1, int(notif_prefs.get("cooldown_minutes", 120)))
-    now = datetime.now(timezone.utc)
+    now = reference_time or datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=cooldown_min)
     effective_dedup = dedup_key or f"{user_id}:{category}:{title}"
+    quiet_until = _is_in_quiet_hours(
+        settings.get("timezone_name", "UTC"),
+        notif_prefs.get("quiet_hours_start"),
+        notif_prefs.get("quiet_hours_end"),
+        now,
+    )
+    mask_preview = bool(notif_prefs.get("mask_sensitive_previews", True))
 
     with get_session() as s:
         recent = (
@@ -105,20 +164,30 @@ def dispatch_notification(
             if ch == "email" and not notif_prefs.get("email_authorized"):
                 continue
 
-            status = "delivered"
-            if ch == "push":
-                status = "queued"
-            elif ch == "email":
-                status = _try_send_notification_email(s, user_id, title, message)
+            stored_msg = _redact_preview(title) if (ch in ("push", "email") and mask_preview) else message
+
+            if quiet_until is not None and ch in ("push", "email", "in_app"):
+                status = "deferred_quiet_hours"
+                next_retry = quiet_until
+            else:
+                next_retry = None
+                status = "delivered"
+                if ch == "push":
+                    status = "queued"
+                elif ch == "email":
+                    status = _try_send_notification_email(s, user_id, title, stored_msg)
 
             row = AutomationNotification(
                 user_id=user_id,
                 category=category,
                 channel=ch,
                 title=title[:200],
-                message=message,
+                message=stored_msg,
                 dedup_key=effective_dedup[:128],
                 status=status,
+                attempts=1,
+                next_retry_at=next_retry,
+                preview_masked=1 if (ch in ("push", "email") and mask_preview) else 0,
             )
             s.add(row)
             s.flush()
@@ -128,14 +197,65 @@ def dispatch_notification(
                 "status": status,
                 "category": category,
                 "title": row.title,
+                "preview_masked": bool(row.preview_masked),
+                "deferred_until": next_retry.isoformat() if next_retry else None,
             })
 
         s.commit()
+        top_status = (
+            "deferred_quiet_hours"
+            if (created_records and all(r["status"] == "deferred_quiet_hours" for r in created_records))
+            else ("delivered" if created_records else "skipped_no_authorized_channel")
+        )
         return {
-            "dispatched": len(created_records) > 0,
-            "status": "delivered" if created_records else "skipped_no_authorized_channel",
+            "dispatched": bool(created_records and top_status != "deferred_quiet_hours"),
+            "status": top_status,
             "records": created_records,
         }
+
+
+def retry_pending_notifications(limit: int = 50) -> Dict[str, Any]:
+    """Releases deferred quiet-hours or due retrying notifications when window/backoff clears."""
+    now = datetime.now(timezone.utc)
+    delivered = 0
+    retrying = 0
+    failed = 0
+    with get_session() as s:
+        rows = (
+            s.query(AutomationNotification)
+            .filter(
+                AutomationNotification.status.in_(("deferred_quiet_hours", "retrying")),
+                (AutomationNotification.next_retry_at.is_(None)) | (AutomationNotification.next_retry_at <= now),
+            )
+            .limit(limit)
+            .all()
+        )
+        for row in rows:
+            settings = get_or_create_settings(row.user_id)
+            quiet_until = _is_in_quiet_hours(
+                settings.get("timezone_name", "UTC"),
+                settings["notifications"].get("quiet_hours_start"),
+                settings["notifications"].get("quiet_hours_end"),
+                now,
+            )
+            if quiet_until is not None:
+                row.next_retry_at = quiet_until
+                continue
+            row.attempts = (row.attempts or 0) + 1
+            if row.channel == "email":
+                row.status = _try_send_notification_email(s, row.user_id, row.title, row.message)
+            elif row.channel == "push":
+                row.status = "queued"
+            else:
+                row.status = "delivered"
+            row.next_retry_at = None
+            if "skipped_" in (row.status or "") and (row.attempts or 0) >= 5:
+                row.status = "failed"
+                failed += 1
+            else:
+                delivered += 1
+        s.commit()
+    return {"processed": delivered + retrying + failed, "delivered": delivered, "retrying": retrying, "failed": failed}
 
 
 def _try_send_notification_email(session, user_id: str, title: str, message: str) -> str:
@@ -195,6 +315,7 @@ def generate_health_report(
     user_id: str,
     report_type: str = "daily",
     reference_time: Optional[datetime] = None,
+    skip_if_exists: bool = False,
 ) -> Dict[str, Any]:
     """
     Phase 8: Generates Daily, Weekly, or Monthly reports strictly from available SQLite records,
@@ -232,6 +353,28 @@ def generate_health_report(
         period_end = local_now.strftime("%Y-%m-%d")
 
     with get_session() as s:
+        if skip_if_exists:
+            existing_report = (
+                s.query(AutomationReport)
+                .filter(
+                    AutomationReport.user_id == user_id,
+                    AutomationReport.report_type == rtype,
+                    AutomationReport.period_start == period_start,
+                    AutomationReport.period_end == period_end,
+                )
+                .first()
+            )
+            if existing_report:
+                return {
+                    "id": existing_report.id,
+                    "report_type": existing_report.report_type,
+                    "period_start": existing_report.period_start,
+                    "period_end": existing_report.period_end,
+                    "timezone": existing_report.timezone_name,
+                    "generated_at": existing_report.generated_at.isoformat() if existing_report.generated_at else now_utc.isoformat(),
+                    "content": existing_report.content_json,
+                    "already_generated": True,
+                }
         agg = (
             s.query(HealthAggregate)
             .filter(

@@ -8,17 +8,19 @@ DPDP Act compliance, and database storage.
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import hmac
+import json
 import os
 import secrets
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field, ValidationError
 
-from api.auth_routes import get_optional_user
+from api.auth_routes import get_current_user, get_optional_user
 from api.health_routes import _resolve_authorized_user_id
 from health_bridge import (
     HealthAnalyticsService,
@@ -65,6 +67,33 @@ class HealthSyncRequest(BaseModel):
     sync_mode: str = Field("incremental", pattern="^(incremental|backfill|manual|background|webhook)$")
     permission_status: Optional[str] = Field(None, max_length=64)
     token_expires_at: Optional[str] = Field(None, max_length=64)
+
+
+class SyncBatchRequest(BaseModel):
+    user_id: Optional[str] = None
+    provider: str = Field(..., min_length=2, max_length=64)
+    schema_version: str = Field("1.0", max_length=16)
+    batch_id: str = Field(..., min_length=3, max_length=128)
+    idempotency_key: Optional[str] = Field(None, max_length=160)
+    record_count: Optional[int] = Field(None, ge=0)
+    records: List[Dict[str, Any]] = Field(default_factory=list)
+    deleted_ids: List[str] = Field(default_factory=list)
+    cursor: Optional[str] = Field(None, max_length=512)
+    anchor: Optional[str] = Field(None, max_length=512)
+    sync_mode: str = Field("incremental", pattern="^(incremental|backfill|manual|background|webhook)$")
+
+
+class BatchConfirmRequest(BaseModel):
+    batch_id: str = Field(..., min_length=3, max_length=128)
+
+
+class SyncReconcileRequest(BaseModel):
+    provider: str = Field(..., min_length=2, max_length=64)
+    deleted_ids: List[str] = Field(default_factory=list)
+    updated_records: List[Dict[str, Any]] = Field(default_factory=list)
+    metric: str = Field("steps", max_length=64)
+    cursor: Optional[str] = Field(None, max_length=512)
+    anchor: Optional[str] = Field(None, max_length=512)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -304,6 +333,168 @@ def get_sync_history(
     resolved_user = _resolve_authorized_user_id(user_id, current_user)
     items = HealthSyncManager.get_sync_history(resolved_user, limit=limit)
     return {"user_id": resolved_user, "count": len(items), "history": items}
+
+
+# ── Chunked Batch Transfer, Checkpoints & Reconciliation (Parts E & F) ────────
+
+MAX_BATCH_RECORDS = 500
+
+
+@router.post("/sync/batches")
+async def upload_sync_batch(
+    request: Request,
+    idempotency_key_header: Optional[str] = Header(None, alias="Idempotency-Key"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Receive an authenticated, bounded mobile health sync batch (supports JSON or gzip)."""
+    raw_bytes = await request.body()
+    if request.headers.get("content-encoding", "").lower().strip() == "gzip":
+        try:
+            raw_bytes = gzip.decompress(raw_bytes)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid gzip payload.") from exc
+
+    try:
+        payload_dict = json.loads(raw_bytes.decode("utf-8"))
+        req = SyncBatchRequest.model_validate(payload_dict)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Malformed JSON batch payload.") from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
+    auth_user_id = str(current_user["id"])
+    if req.user_id and str(req.user_id) != auth_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: batch payload user_id does not match authenticated user.",
+        )
+
+    if len(req.records) > MAX_BATCH_RECORDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Batch exceeds maximum allowed size of {MAX_BATCH_RECORDS} records.",
+        )
+    if req.record_count is not None and req.record_count != len(req.records):
+        raise HTTPException(
+            status_code=400,
+            detail=f"record_count ({req.record_count}) does not match records length ({len(req.records)}).",
+        )
+
+    effective_idem = (req.idempotency_key or idempotency_key_header or req.batch_id).strip()
+    result = HealthSyncManager.ingest_batch(
+        user_id=auth_user_id,
+        provider=req.provider,
+        batch_id=req.batch_id,
+        records=req.records,
+        idempotency_key=effective_idem,
+        schema_version=req.schema_version,
+        cursor_token=req.cursor,
+        anchor_value=req.anchor,
+        deleted_ids=req.deleted_ids,
+        sync_mode=req.sync_mode,
+    )
+    if result.get("forbidden"):
+        raise HTTPException(status_code=403, detail=result.get("detail", "Forbidden batch identity."))
+    return result
+
+
+@router.get("/sync/batches")
+def list_sync_batches(
+    user_id: Optional[str] = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """List recent chunked transfer batches for the authorized user."""
+    resolved_user = _resolve_authorized_user_id(user_id, current_user)
+    items = HealthSyncManager.list_batches(resolved_user, limit=limit)
+    return {"user_id": resolved_user, "count": len(items), "batches": items}
+
+
+@router.get("/sync/batches/{batch_id}")
+def get_sync_batch_detail(
+    batch_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Inspect persisted batch status and record-level errors."""
+    auth_user_id = str(current_user["id"])
+    batch = HealthSyncManager.get_batch_status(auth_user_id, batch_id)
+    if not batch:
+        raise HTTPException(status_code=404, detail="Sync batch not found.")
+    return batch
+
+
+@router.post("/sync/confirm")
+def confirm_sync_batch(
+    req: BatchConfirmRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Acknowledge receipt/persistence of a batch before client purges local queue."""
+    auth_user_id = str(current_user["id"])
+    confirmed = HealthSyncManager.confirm_batch(auth_user_id, req.batch_id)
+    if not confirmed:
+        raise HTTPException(status_code=404, detail="Sync batch not found.")
+    return {"status": "confirmed", "batch": confirmed}
+
+
+@router.get("/sync/checkpoint")
+def get_sync_checkpoint(
+    provider: Optional[str] = Query(None),
+    user_id: Optional[str] = Query(None),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Retrieve stored incremental sync cursor/anchor checkpoints per provider."""
+    resolved_user = _resolve_authorized_user_id(user_id, current_user)
+    return HealthSyncManager.get_checkpoint(resolved_user, provider=provider)
+
+
+@router.post("/sync/reconcile")
+def reconcile_sync_records(
+    req: SyncReconcileRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Apply deleted/updated records and return source-reconciled totals without blind summation."""
+    auth_user_id = str(current_user["id"])
+    sync_out = HealthSyncManager.run_sync(
+        user_id=auth_user_id,
+        provider=HealthSyncManager._canonical_provider(req.provider),
+        samples=req.updated_records,
+        deleted_ids=req.deleted_ids,
+        cursor_token=req.cursor,
+        sync_mode="incremental",
+    )
+    reconciliation = HealthDeduplicationService.explain_source_reconciliation(
+        auth_user_id,
+        metric=req.metric,
+    )
+    return {
+        "status": "reconciled",
+        "deleted": sync_out.get("deleted", 0),
+        "updated": sync_out.get("updated", 0),
+        "inserted": sync_out.get("inserted", 0),
+        "reconciliation": reconciliation,
+    }
+
+
+@router.get("/sync/errors")
+def get_sync_errors(
+    limit: int = Query(50, ge=1, le=200),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Return user-scoped per-record sync & validation failure logs."""
+    auth_user_id = str(current_user["id"])
+    errors = HealthSyncManager.get_sync_errors(auth_user_id, limit=limit)
+    return {"user_id": auth_user_id, "count": len(errors), "errors": errors}
+
+
+@router.get("/audit")
+def get_health_audit_events(
+    limit: int = Query(50, ge=1, le=200),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Return DPDP-compliant user-scoped health bridge audit events."""
+    auth_user_id = str(current_user["id"])
+    events = HealthSyncManager.get_audit_log(auth_user_id, limit=limit)
+    return {"user_id": auth_user_id, "count": len(events), "events": events}
 
 
 # ── Metric & Session Query Endpoints ──────────────────────────────────────────
@@ -645,6 +836,36 @@ def get_health_trends(
     """Return daily, weekly, or monthly health metric trends."""
     resolved_user = _resolve_authorized_user_id(user_id, current_user)
     return HealthAnalyticsService.get_trends(resolved_user, period_type=period_type, limit=limit)
+
+
+@router.get("/analytics/daily")
+def get_daily_analytics(
+    user_id: Optional[str] = Query(None),
+    limit: int = Query(14, ge=1, le=90),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    resolved_user = _resolve_authorized_user_id(user_id, current_user)
+    return HealthAnalyticsService.get_trends(resolved_user, period_type="daily", limit=limit)
+
+
+@router.get("/analytics/weekly")
+def get_weekly_analytics(
+    user_id: Optional[str] = Query(None),
+    limit: int = Query(12, ge=1, le=52),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    resolved_user = _resolve_authorized_user_id(user_id, current_user)
+    return HealthAnalyticsService.get_trends(resolved_user, period_type="weekly", limit=limit)
+
+
+@router.get("/analytics/monthly")
+def get_monthly_analytics(
+    user_id: Optional[str] = Query(None),
+    limit: int = Query(12, ge=1, le=36),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    resolved_user = _resolve_authorized_user_id(user_id, current_user)
+    return HealthAnalyticsService.get_trends(resolved_user, period_type="monthly", limit=limit)
 
 
 @router.get("/insights")

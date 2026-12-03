@@ -54,6 +54,7 @@ __pycache__/
 output/
 data/*.sqlite*
 data/*.db*
+backend/data/backups/
 *.sqlite
 *.sqlite3
 *.db

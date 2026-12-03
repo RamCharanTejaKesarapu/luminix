@@ -1,22 +1,26 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const QUEUE_KEY = 'luminix_health_queue_v2';
+const PENDING_BATCHES_KEY = 'luminix_pending_batches_v1';
 const SYNC_WATERMARK_KEY = 'luminix_last_sync_watermark_v2';
 const CHANGES_TOKEN_KEY = 'luminix_hc_changes_token_v2';
 const DELETION_QUEUE_KEY = 'luminix_health_deletions_v2';
 const RETRY_STATE_KEY = 'luminix_sync_retry_state_v2';
+const HK_ANCHORS_KEY = 'luminix_healthkit_anchors_v2';
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 class LocalHealthDB {
   async enqueueRecords(records) {
     if (!Array.isArray(records) || !records.length) return 0;
+    const now = Date.now();
     const existingRaw = await AsyncStorage.getItem(QUEUE_KEY);
     const existing = existingRaw ? JSON.parse(existingRaw) : [];
     const seen = new Set(existing.map((r) => `${r.metric_type}:${r.timestamp}:${r.source}`));
-    const merged = [...existing];
+    const merged = existing.filter((r) => !r._queuedAtMs || now - r._queuedAtMs <= SEVEN_DAYS_MS);
     for (const r of records) {
       const key = `${r.metric_type}:${r.timestamp}:${r.source}`;
       if (!seen.has(key)) {
-        merged.push(r);
+        merged.push({ ...r, _queuedAtMs: now });
         seen.add(key);
       }
     }
@@ -25,20 +29,49 @@ class LocalHealthDB {
   }
 
   async getUnsyncedRecords(limit = 150) {
+    const now = Date.now();
     const raw = await AsyncStorage.getItem(QUEUE_KEY);
-    const queue = raw ? JSON.parse(raw) : [];
-    return queue.slice(0, limit);
+    const queue = (raw ? JSON.parse(raw) : []).filter(
+      (r) => !r._queuedAtMs || now - r._queuedAtMs <= SEVEN_DAYS_MS
+    );
+    return queue.slice(0, limit).map(({ _queuedAtMs, ...rec }) => rec);
+  }
+
+  async savePendingBatch(batchId, payload) {
+    const raw = await AsyncStorage.getItem(PENDING_BATCHES_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[batchId] = { payload, savedAtMs: Date.now() };
+    await AsyncStorage.setItem(PENDING_BATCHES_KEY, JSON.stringify(map));
+  }
+
+  async getPendingBatches() {
+    const raw = await AsyncStorage.getItem(PENDING_BATCHES_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return Object.entries(map).map(([batchId, entry]) => ({
+      batchId,
+      payload: entry.payload,
+      savedAtMs: entry.savedAtMs,
+    }));
+  }
+
+  async removePendingBatch(batchId) {
+    const raw = await AsyncStorage.getItem(PENDING_BATCHES_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    delete map[batchId];
+    await AsyncStorage.setItem(PENDING_BATCHES_KEY, JSON.stringify(map));
   }
 
   async getQueueStats() {
-    const [raw, delRaw, watermark, retry] = await Promise.all([
+    const [raw, delRaw, batchRaw, watermark, retry] = await Promise.all([
       AsyncStorage.getItem(QUEUE_KEY),
       AsyncStorage.getItem(DELETION_QUEUE_KEY),
+      AsyncStorage.getItem(PENDING_BATCHES_KEY),
       AsyncStorage.getItem(SYNC_WATERMARK_KEY),
       this.getRetryState(),
     ]);
     return {
       queuedCount: raw ? JSON.parse(raw).length : 0,
+      pendingBatchesCount: batchRaw ? Object.keys(JSON.parse(batchRaw)).length : 0,
       pendingDeletionsCount: delRaw ? JSON.parse(delRaw).length : 0,
       lastWatermark: watermark,
       retryState: retry,
@@ -93,8 +126,27 @@ class LocalHealthDB {
     return raw ? JSON.parse(raw) : { attempts: 0, nextRetryAt: 0 };
   }
 
+  async saveHealthKitAnchors(anchorsMap) {
+    if (anchorsMap && typeof anchorsMap === 'object') {
+      await AsyncStorage.setItem(HK_ANCHORS_KEY, JSON.stringify(anchorsMap));
+    }
+  }
+
+  async getHealthKitAnchors() {
+    const raw = await AsyncStorage.getItem(HK_ANCHORS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  }
+
   async clearLocalCache() {
-    await AsyncStorage.multiRemove([QUEUE_KEY, SYNC_WATERMARK_KEY, CHANGES_TOKEN_KEY, DELETION_QUEUE_KEY, RETRY_STATE_KEY]);
+    await AsyncStorage.multiRemove([
+      QUEUE_KEY,
+      PENDING_BATCHES_KEY,
+      SYNC_WATERMARK_KEY,
+      CHANGES_TOKEN_KEY,
+      DELETION_QUEUE_KEY,
+      RETRY_STATE_KEY,
+      HK_ANCHORS_KEY,
+    ]);
   }
 }
 

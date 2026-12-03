@@ -34,6 +34,9 @@ class HealthDataNormalizer {
 
   normalizeHealthKitSample(rawSample, metricType, _userId = 'default_user') {
     if (!rawSample) return null;
+    if (rawSample.metric_type && rawSample.timestamp && rawSample.value !== undefined) {
+      return rawSample;
+    }
     const ts = rawSample.startDate || rawSample.endDate || rawSample.date;
     const sourceApp = rawSample.sourceName || rawSample.sourceId || 'apple_health';
     const recordId = rawSample.id || null;
@@ -115,6 +118,9 @@ class HealthDataNormalizer {
 
   normalizeHealthConnectRecord(record, metricType, _userId = 'default_user') {
     if (!record) return null;
+    if (record.metric_type && record.timestamp && record.value !== undefined) {
+      return record;
+    }
     const ts = record.time || record.startTime || record.endTime;
     const origin = record.metadata?.dataOrigin?.packageName || 'health_connect';
     const recordId = record.metadata?.id || null;

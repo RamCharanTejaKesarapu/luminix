@@ -128,6 +128,8 @@ function escapeHtml(str) {
         universalReconciliation: null,
         universalWorkouts: [],
         universalSleepSessions: [],
+        universalBatches: [],
+        universalCheckpoints: [],
         fetchSequenceActive: false,
         fetchSequenceStep: 0,
         fetchSequenceSteps: [
@@ -499,7 +501,10 @@ function escapeHtml(str) {
                         evtType === 'device_connected' ||
                         evtType === 'connection_revoked' ||
                         evtType === 'permission_changed' ||
-                        evtType === 'health_data_erased'
+                        evtType === 'health_data_erased' ||
+                        evtType === 'batch_confirmed' ||
+                        evtType === 'dashboard_summary_updated' ||
+                        evtType === 'sync_failed'
                     ) {
                         const labelMap = {
                             sync_completed: '⚡ Health Bridge sync completed',
@@ -508,6 +513,9 @@ function escapeHtml(str) {
                             connection_revoked: '🔌 Health connection revoked',
                             permission_changed: '🛡️ Health permissions updated',
                             health_data_erased: '🧹 Synced health bridge records erased',
+                            batch_confirmed: '✅ Mobile health batch confirmed & persisted',
+                            dashboard_summary_updated: '📊 Health dashboard telemetry updated',
+                            sync_failed: '⚠️ Mobile health batch encountered rejections',
                         };
                         window.showToast?.(labelMap[evtType] || `Health Bridge update: ${evtType}`, 'info', 3500);
                         window.refreshUniversalHealthBridge?.(true);
@@ -3657,6 +3665,19 @@ function escapeHtml(str) {
                             <div class="font-mono text-[10px] text-[var(--bone-dim)] border-t border-[var(--border-subtle)] pt-2">
                                 Workouts: ${(bridgeState.universalWorkouts || []).length} • Sleep sessions: ${(bridgeState.universalSleepSessions || []).length}
                             </div>
+                            <div class="font-mono text-[10px] text-[var(--bone-dim)] border-t border-[var(--border-subtle)] pt-2 mt-2">
+                                Batch Ledger (${(bridgeState.universalBatches || []).length}) • Checkpoints (${(bridgeState.universalCheckpoints || []).length})
+                            </div>
+                            ${(bridgeState.universalBatches || []).length > 0 ? `
+                                <div class="space-y-1 mt-1.5 max-h-24 overflow-y-auto">
+                                    ${bridgeState.universalBatches.slice(0, 4).map((b) => `
+                                        <div class="text-[10px] font-mono flex justify-between text-[var(--bone-dim)]">
+                                            <span>${b.provider}: ${b.status}</span>
+                                            <span>+${b.inserted}/${b.deduplicated}d/${b.rejected}e</span>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            ` : ''}
                             <div class="text-[10px] text-[var(--text-dim)] mt-2">
                                 Non-medical informational analytics only. Does not replace clinical evaluation.
                             </div>
@@ -3718,7 +3739,7 @@ function escapeHtml(str) {
         bridgeState.universalLoading = true;
         try {
             const opts = { credentials: 'same-origin' };
-            const [provRes, connRes, permRes, syncRes, histRes, sumRes, trRes, recRes, wkRes, slpRes] = await Promise.all([
+            const [provRes, connRes, permRes, syncRes, histRes, sumRes, trRes, recRes, wkRes, slpRes, batchRes, cpRes] = await Promise.all([
                 fetch('/api/health/providers', opts).then(r => r.ok ? r.json() : null).catch(() => null),
                 fetch('/api/health/connections', opts).then(r => r.ok ? r.json() : null).catch(() => null),
                 fetch('/api/health/permissions/status', opts).then(r => r.ok ? r.json() : null).catch(() => null),
@@ -3729,6 +3750,8 @@ function escapeHtml(str) {
                 fetch('/api/health/sources-comparison?metric=steps', opts).then(r => r.ok ? r.json() : null).catch(() => null),
                 fetch('/api/health/workouts?limit=10', opts).then(r => r.ok ? r.json() : null).catch(() => null),
                 fetch('/api/health/sleep/stages?limit=10', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sync/batches?limit=8', opts).then(r => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/health/sync/checkpoint', opts).then(r => r.ok ? r.json() : null).catch(() => null),
             ]);
             if (provRes?.providers) bridgeState.universalProviders = provRes.providers;
             if (connRes?.connections) bridgeState.universalConnections = connRes.connections;
@@ -3740,6 +3763,8 @@ function escapeHtml(str) {
             if (recRes) bridgeState.universalReconciliation = recRes;
             if (wkRes?.items) bridgeState.universalWorkouts = wkRes.items;
             if (slpRes?.items) bridgeState.universalSleepSessions = slpRes.items;
+            if (batchRes?.batches) bridgeState.universalBatches = batchRes.batches;
+            if (cpRes?.checkpoints) bridgeState.universalCheckpoints = cpRes.checkpoints;
         } finally {
             bridgeState.universalLoading = false;
             if (rerender && document.getElementById('universal-health-bridge-console')) {

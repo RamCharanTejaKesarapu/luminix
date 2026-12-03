@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import UniversalHealthBridge from '../bridge/UniversalHealthBridge';
 import LocalHealthDB from '../LocalHealthDatabase/LocalHealthDB';
 import ExternalProviderBridge from '../Providers/ExternalProviderBridge';
 import SyncManager from '../SyncManager/SyncManager';
@@ -8,16 +9,26 @@ import { COLORS, SHARED_STYLES } from '../theme';
 export default function DataSyncScreen({ syncProgress }) {
   const [queueStats, setQueueStats] = useState(null);
   const [history, setHistory] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [lastOutcome, setLastOutcome] = useState('');
 
   const loadStatus = async () => {
     const q = await LocalHealthDB.getQueueStats();
     setQueueStats(q);
     try {
-      const h = await ExternalProviderBridge.getSyncHistory(10);
+      const [h, b] = await Promise.all([
+        ExternalProviderBridge.getSyncHistory(10),
+        fetch(`${require('../Authentication/AuthManager').default.apiBaseUrl}/api/health/sync/batches?limit=8`, {
+          headers: require('../Authentication/AuthManager').default.getHeaders(),
+        })
+          .then((r) => (r.ok ? r.json() : { batches: [] }))
+          .catch(() => ({ batches: [] })),
+      ]);
       setHistory(h.history || []);
+      setBatches(b.batches || []);
     } catch (_e) {
       setHistory([]);
+      setBatches([]);
     }
   };
 
@@ -68,6 +79,27 @@ export default function DataSyncScreen({ syncProgress }) {
         <TouchableOpacity style={SHARED_STYLES.btnSecondary} onPress={handleBackfill}>
           <Text style={SHARED_STYLES.btnSecondaryText}>Backfill Last 30 Days (Paginated)</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={SHARED_STYLES.btnDanger} onPress={() => UniversalHealthBridge.cancelSynchronization()}>
+          <Text style={SHARED_STYLES.btnDangerText}>Cancel Active Upload Batch</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={SHARED_STYLES.card}>
+        <Text style={SHARED_STYLES.cardTitle}>Chunked Batch Transfers ({batches.length})</Text>
+        {batches.length === 0 ? (
+          <Text style={SHARED_STYLES.metaText}>No batch uploads recorded yet.</Text>
+        ) : (
+          batches.map((b) => (
+            <View key={b.batch_id} style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: COLORS.border }}>
+              <Text style={{ color: COLORS.text, fontWeight: '700' }}>
+                {b.provider} • {b.status.toUpperCase()} ({b.record_count} sent)
+              </Text>
+              <Text style={SHARED_STYLES.metaText}>
+                +{b.inserted} persisted, {b.deduplicated} deduped, {b.rejected} rejected
+              </Text>
+            </View>
+          ))
+        )}
       </View>
 
       <View style={SHARED_STYLES.card}>

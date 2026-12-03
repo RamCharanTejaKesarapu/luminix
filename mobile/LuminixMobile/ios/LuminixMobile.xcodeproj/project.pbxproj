@@ -1,0 +1,216 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		13B07FBD1A68108700A75B9A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB01A68108700A75B9A /* AppDelegate.swift */; };
+		20A100021000000000000001 /* LuminixHealthKitModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20A100011000000000000001 /* LuminixHealthKitModule.swift */; };
+		20A100021000000000000002 /* LuminixHealthKitModule.m in Sources */ = {isa = PBXBuildFile; fileRef = 20A100011000000000000002 /* LuminixHealthKitModule.m */; };
+		20A100021000000000000003 /* LuminixHealthKitObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20A100011000000000000003 /* LuminixHealthKitObserver.swift */; };
+		20A100021000000000000004 /* LuminixHealthKitObserver.m in Sources */ = {isa = PBXBuildFile; fileRef = 20A100011000000000000004 /* LuminixHealthKitObserver.m */; };
+		20A100021000000000000005 /* HealthKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 20A100011000000000000005 /* HealthKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		13B07F961A680F5B00A75B9A /* LuminixMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LuminixMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		13B07FB01A68108700A75B9A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = LuminixMobile/AppDelegate.swift; sourceTree = "<group>"; };
+		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = LuminixMobile/Info.plist; sourceTree = "<group>"; };
+		20A100011000000000000001 /* LuminixHealthKitModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LuminixHealthKitModule.swift; path = LuminixMobile/LuminixHealthKitModule.swift; sourceTree = "<group>"; };
+		20A100011000000000000002 /* LuminixHealthKitModule.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LuminixHealthKitModule.m; path = LuminixMobile/LuminixHealthKitModule.m; sourceTree = "<group>"; };
+		20A100011000000000000003 /* LuminixHealthKitObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LuminixHealthKitObserver.swift; path = LuminixMobile/LuminixHealthKitObserver.swift; sourceTree = "<group>"; };
+		20A100011000000000000004 /* LuminixHealthKitObserver.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LuminixHealthKitObserver.m; path = LuminixMobile/LuminixHealthKitObserver.m; sourceTree = "<group>"; };
+		20A100011000000000000005 /* HealthKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = HealthKit.framework; path = System/Library/Frameworks/HealthKit.framework; sourceTree = SDKROOT; };
+		20A100011000000000000006 /* LuminixMobile.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = LuminixMobile.entitlements; path = LuminixMobile/LuminixMobile.entitlements; sourceTree = "<group>"; };
+		20A100011000000000000007 /* LuminixMobile-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "LuminixMobile-Bridging-Header.h"; path = "LuminixMobile/LuminixMobile-Bridging-Header.h"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		13B07F8C1A680F5B00A75B9A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				20A100021000000000000005 /* HealthKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		13B07FAE1A68108700A75B9A /* LuminixMobile */ = {
+			isa = PBXGroup;
+			children = (
+				13B07FB01A68108700A75B9A /* AppDelegate.swift */,
+				13B07FB61A68108700A75B9A /* Info.plist */,
+				20A100011000000000000006 /* LuminixMobile.entitlements */,
+				20A100011000000000000007 /* LuminixMobile-Bridging-Header.h */,
+				20A100011000000000000001 /* LuminixHealthKitModule.swift */,
+				20A100011000000000000002 /* LuminixHealthKitModule.m */,
+				20A100011000000000000003 /* LuminixHealthKitObserver.swift */,
+				20A100011000000000000004 /* LuminixHealthKitObserver.m */,
+			);
+			name = LuminixMobile;
+			sourceTree = "<group>";
+		};
+		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
+			isa = PBXGroup;
+			children = (
+				20A100011000000000000005 /* HealthKit.framework */,
+			);
+			name = Libraries;
+			sourceTree = "<group>";
+		};
+		83CBB9F61A601CBA00E9B192 = {
+			isa = PBXGroup;
+			children = (
+				13B07FAE1A68108700A75B9A /* LuminixMobile */,
+				832341AE1AAA6A7D00B99B32 /* Libraries */,
+				83CBBA001A601CBA00E9B192 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		83CBBA001A601CBA00E9B192 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				13B07F961A680F5B00A75B9A /* LuminixMobile.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		13B07F861A680F5B00A75B9A /* LuminixMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "LuminixMobile" */;
+			buildPhases = (
+				13B07F871A680F5B00A75B9A /* Sources */,
+				13B07F8C1A680F5B00A75B9A /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LuminixMobile;
+			productName = LuminixMobile;
+			productReference = 13B07F961A680F5B00A75B9A /* LuminixMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		83CBB9F71A601CBA00E9B192 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+					13B07F861A680F5B00A75B9A = {
+						LastSwiftMigration = 1500;
+						SystemCapabilities = {
+							com.apple.HealthKit = {
+								enabled = 1;
+							};
+							com.apple.BackgroundModes = {
+								enabled = 1;
+							};
+						};
+					};
+				};
+			};
+			buildConfigurationList = 83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "LuminixMobile" */;
+			compatibilityVersion = "Xcode 14.0";
+			mainGroup = 83CBB9F61A601CBA00E9B192;
+			productRefGroup = 83CBBA001A601CBA00E9B192 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				13B07F861A680F5B00A75B9A /* LuminixMobile */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		13B07F871A680F5B00A75B9A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				13B07FBD1A68108700A75B9A /* AppDelegate.swift in Sources */,
+				20A100021000000000000001 /* LuminixHealthKitModule.swift in Sources */,
+				20A100021000000000000002 /* LuminixHealthKitModule.m in Sources */,
+				20A100021000000000000003 /* LuminixHealthKitObserver.swift in Sources */,
+				20A100021000000000000004 /* LuminixHealthKitObserver.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		13B07F941A680F5B00A75B9A /* Debug */ = {
+			isa = PBXBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LuminixMobile/LuminixMobile.entitlements;
+				INFOPLIST_FILE = LuminixMobile/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.luminixmobile.app;
+				PRODUCT_NAME = LuminixMobile;
+				SWIFT_OBJC_BRIDGING_HEADER = "LuminixMobile/LuminixMobile-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		13B07F951A680F5B00A75B9A /* Release */ = {
+			isa = PBXBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LuminixMobile/LuminixMobile.entitlements;
+				INFOPLIST_FILE = LuminixMobile/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.luminixmobile.app;
+				PRODUCT_NAME = LuminixMobile;
+				SWIFT_OBJC_BRIDGING_HEADER = "LuminixMobile/LuminixMobile-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		83CBBA201A601CBA00E9B192 /* Debug */ = {
+			isa = PBXBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		83CBBA211A601CBA00E9B192 /* Release */ = {
+			isa = PBXBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "LuminixMobile" */ = {
+			isa = PBXConfigurationList;
+			buildConfigurations = (
+				13B07F941A680F5B00A75B9A /* Debug */,
+				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		83CBB9FA1A601CBA00E9B192 /* Build configuration list for PBXProject "LuminixMobile" */ = {
+			isa = PBXConfigurationList;
+			buildConfigurations = (
+				83CBBA201A601CBA00E9B192 /* Debug */,
+				83CBBA211A601CBA00E9B192 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 83CBB9F71A601CBA00E9B192 /* Project object */;
+}

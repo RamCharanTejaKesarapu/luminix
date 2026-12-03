@@ -11,6 +11,7 @@ Provides multi-layer application security:
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -582,6 +583,28 @@ class SecurityFirewallMiddleware(BaseHTTPMiddleware):
                         },
                         headers={"X-Firewall-Status": "BLOCKED_PAYLOAD_TOO_LARGE"},
                     )
+
+                if body_bytes and request.headers.get("content-encoding", "").lower().strip() == "gzip":
+                    try:
+                        body_bytes = gzip.decompress(body_bytes)
+                    except Exception:
+                        firewall.total_payloads_rejected += 1
+                        return JSONResponse(
+                            status_code=400,
+                            content={"error": "Bad Request", "detail": "Invalid gzip payload encoding."},
+                            headers={"X-Firewall-Status": "BLOCKED_INVALID_GZIP"},
+                        )
+                    if len(body_bytes) > max_allowed:
+                        firewall.total_payloads_rejected += 1
+                        limit_mb = max_allowed // (1024 * 1024)
+                        return JSONResponse(
+                            status_code=413,
+                            content={
+                                "error": "Payload Too Large",
+                                "detail": f"Decompressed body exceeds maximum allowed limit of {limit_mb}MB.",
+                            },
+                            headers={"X-Firewall-Status": "BLOCKED_PAYLOAD_TOO_LARGE"},
+                        )
 
                 if body_bytes:
                     try:

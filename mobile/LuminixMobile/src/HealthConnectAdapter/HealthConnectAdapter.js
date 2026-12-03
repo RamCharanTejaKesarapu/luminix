@@ -1,4 +1,4 @@
-import { Linking, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 
 let HealthConnect = null;
 if (Platform.OS === 'android') {
@@ -9,26 +9,32 @@ if (Platform.OS === 'android') {
   }
 }
 
+const NativeKotlinHealthConnect =
+  Platform.OS === 'android' ? NativeModules.LuminixHealthConnect : null;
+
 export const ALL_HEALTH_CONNECT_RECORD_TYPES = [
   'Steps',
   'Distance',
   'ActiveCaloriesBurned',
   'TotalCaloriesBurned',
   'BasalMetabolicRate',
+  'FloorsClimbed',
+  'ExerciseSession',
   'HeartRate',
   'RestingHeartRate',
   'HeartRateVariabilityRmssd',
-  'SleepSession',
-  'ExerciseSession',
   'OxygenSaturation',
   'BloodPressure',
+  'SleepSession',
   'Weight',
   'Height',
   'BodyFat',
   'BodyTemperature',
   'BloodGlucose',
   'Hydration',
+  'Nutrition',
   'RespiratoryRate',
+  'MenstruationPeriod',
 ];
 
 class HealthConnectAdapter {
@@ -36,17 +42,27 @@ class HealthConnectAdapter {
     this.isInitialized = false;
     this.isAuthorized = false;
     this.sdkStatus = null;
+    this.lastGrantedTypes = [];
   }
 
   async checkSdkAvailability() {
     if (Platform.OS !== 'android') {
       return { available: false, status: 'NON_ANDROID', actionRequired: null };
     }
+    if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.getSdkStatus === 'function') {
+      try {
+        const res = await NativeKotlinHealthConnect.getSdkStatus();
+        this.sdkStatus = res.status;
+        return res;
+      } catch (e) {
+        return { available: false, status: 'CHECK_FAILED', error: e.message };
+      }
+    }
     if (!HealthConnect) {
       return {
         available: false,
         status: 'MODULE_NOT_LINKED',
-        actionRequired: 'Install react-native-health-connect native module in Android build.',
+        actionRequired: 'Install react-native-health-connect or build native LuminixHealthConnect module.',
       };
     }
     try {
@@ -72,9 +88,11 @@ class HealthConnectAdapter {
   }
 
   async openPlayStoreHealthConnect() {
-    const uri = 'market://details?id=com.google.android.apps.healthdata';
+    if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.openPlayStoreInstall === 'function') {
+      return NativeKotlinHealthConnect.openPlayStoreInstall();
+    }
     try {
-      await Linking.openURL(uri);
+      await Linking.openURL('market://details?id=com.google.android.apps.healthdata');
       return true;
     } catch (_e) {
       return false;
@@ -82,6 +100,9 @@ class HealthConnectAdapter {
   }
 
   async openHealthConnectSettings() {
+    if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.openHealthConnectSettings === 'function') {
+      return NativeKotlinHealthConnect.openHealthConnectSettings();
+    }
     if (HealthConnect && typeof HealthConnect.openHealthConnectSettings === 'function') {
       try {
         await HealthConnect.openHealthConnectSettings();
@@ -94,8 +115,14 @@ class HealthConnectAdapter {
   }
 
   async initialize() {
-    if (Platform.OS !== 'android' || !HealthConnect) return false;
+    if (Platform.OS !== 'android') return false;
     try {
+      if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.initializeClient === 'function') {
+        const res = await NativeKotlinHealthConnect.initializeClient();
+        this.isInitialized = Boolean(res?.initialized);
+        return this.isInitialized;
+      }
+      if (!HealthConnect) return false;
       const ok = await HealthConnect.initialize();
       this.isInitialized = Boolean(ok);
       return this.isInitialized;
@@ -106,18 +133,32 @@ class HealthConnectAdapter {
   }
 
   async requestPermissions(recordTypes = ALL_HEALTH_CONNECT_RECORD_TYPES) {
-    if (Platform.OS !== 'android' || !HealthConnect) return false;
+    if (Platform.OS !== 'android') {
+      return { granted: false, grantedRecords: [] };
+    }
     try {
       if (!this.isInitialized) await this.initialize();
+      if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.requestPermissions === 'function') {
+        const res = await NativeKotlinHealthConnect.requestPermissions(recordTypes);
+        this.isAuthorized = Boolean(res?.granted);
+        this.lastGrantedTypes = res?.grantedPermissions || [];
+        return {
+          granted: this.isAuthorized,
+          grantedRecords: this.lastGrantedTypes,
+          deniedPermissions: res?.deniedPermissions || [],
+        };
+      }
+      if (!HealthConnect) return { granted: false, grantedRecords: [] };
       const permissions = recordTypes.map((recordType) => ({
         accessType: 'read',
         recordType,
       }));
       const granted = await HealthConnect.requestPermission(permissions);
       this.isAuthorized = Array.isArray(granted) && granted.length > 0;
+      this.lastGrantedTypes = Array.isArray(granted) ? granted : [];
       return {
         granted: this.isAuthorized,
-        grantedRecords: Array.isArray(granted) ? granted : [],
+        grantedRecords: this.lastGrantedTypes,
       };
     } catch (e) {
       console.error('HealthConnect permissions error:', e);
@@ -126,10 +167,13 @@ class HealthConnectAdapter {
   }
 
   async getGrantedPermissions() {
-    if (Platform.OS !== 'android' || !HealthConnect || !HealthConnect.getGrantedPermissions) {
-      return [];
-    }
+    if (Platform.OS !== 'android') return [];
     try {
+      if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.getGrantedPermissions === 'function') {
+        const list = await NativeKotlinHealthConnect.getGrantedPermissions();
+        return Array.isArray(list) ? list : [];
+      }
+      if (!HealthConnect || !HealthConnect.getGrantedPermissions) return [];
       const granted = await HealthConnect.getGrantedPermissions();
       return Array.isArray(granted) ? granted : [];
     } catch (_e) {
@@ -137,8 +181,19 @@ class HealthConnectAdapter {
     }
   }
 
+  async detectRevokedPermissions(expectedTypes = ['Steps', 'HeartRate', 'SleepSession']) {
+    if (Platform.OS !== 'android') return { granted: [], revoked: [], hasRevocations: false };
+    if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.detectRevokedPermissions === 'function') {
+      return NativeKotlinHealthConnect.detectRevokedPermissions(expectedTypes);
+    }
+    const granted = await this.getGrantedPermissions();
+    const grantedStr = granted.map((g) => (typeof g === 'string' ? g : g.recordType || '')).join(',');
+    const revoked = expectedTypes.filter((t) => !grantedStr.toLowerCase().includes(t.toLowerCase()));
+    return { granted: expectedTypes.filter((t) => !revoked.includes(t)), revoked, hasRevocations: revoked.length > 0 };
+  }
+
   async hasPermissions() {
-    if (Platform.OS !== 'android' || !HealthConnect) return false;
+    if (Platform.OS !== 'android') return false;
     try {
       const granted = await this.getGrantedPermissions();
       this.isAuthorized = granted.length > 0;
@@ -149,11 +204,34 @@ class HealthConnectAdapter {
   }
 
   async readRecordsPaged(recordType, timeRangeFilter, maxPages = 10) {
-    if (!this.isInitialized || !HealthConnect) return [];
+    if (!this.isInitialized) return [];
     const results = [];
     let pageToken = undefined;
     let page = 0;
 
+    if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.readRecordsPaged === 'function') {
+      try {
+        do {
+          const res = await NativeKotlinHealthConnect.readRecordsPaged(
+            recordType,
+            timeRangeFilter.startTime,
+            timeRangeFilter.endTime,
+            250,
+            pageToken || null
+          );
+          if (res?.permissionDenied) break;
+          results.push(...(res?.records || []));
+          pageToken = res?.nextPageToken || null;
+          page += 1;
+        } while (pageToken && page < maxPages);
+        return results;
+      } catch (e) {
+        console.warn(`Native Kotlin read ${recordType} error:`, e.message);
+        return [];
+      }
+    }
+
+    if (!HealthConnect) return [];
     try {
       do {
         const res = await HealthConnect.readRecords(recordType, {
@@ -252,29 +330,60 @@ class HealthConnectAdapter {
   }
 
   async readChanges(changesToken) {
-    if (!this.isInitialized || !HealthConnect) {
-      return { changes: [], nextChangesToken: null, changesTokenExpired: false };
+    if (!this.isInitialized) {
+      return { changes: [], deletedRecordIds: [], nextChangesToken: null, changesTokenExpired: false };
     }
     try {
+      if (NativeKotlinHealthConnect && typeof NativeKotlinHealthConnect.readChangesPaged === 'function') {
+        let token = changesToken;
+        if (!token) {
+          token = await NativeKotlinHealthConnect.getChangesToken(null);
+          return { changes: [], deletedRecordIds: [], nextChangesToken: token, changesTokenExpired: false };
+        }
+        const delta = await NativeKotlinHealthConnect.readChangesPaged(token);
+        if (delta.changesTokenExpired) {
+          const freshToken = await NativeKotlinHealthConnect.getChangesToken(null);
+          return {
+            changes: [],
+            deletedRecordIds: [],
+            nextChangesToken: freshToken,
+            changesTokenExpired: true,
+          };
+        }
+        return {
+          changes: delta.upsertedRecords || [],
+          deletedRecordIds: delta.deletedRecordIds || [],
+          nextChangesToken: delta.nextChangesToken || null,
+          changesTokenExpired: false,
+        };
+      }
+
+      if (!HealthConnect) {
+        return { changes: [], deletedRecordIds: [], nextChangesToken: null, changesTokenExpired: false };
+      }
       let token = changesToken;
       if (!token && typeof HealthConnect.getChangesToken === 'function') {
         token = await HealthConnect.getChangesToken({
           recordTypes: ['Steps', 'HeartRate', 'BloodPressure', 'SleepSession', 'ExerciseSession', 'Weight'],
         });
-        return { changes: [], nextChangesToken: token, changesTokenExpired: false };
+        return { changes: [], deletedRecordIds: [], nextChangesToken: token, changesTokenExpired: false };
       }
       if (!token || typeof HealthConnect.getChanges !== 'function') {
-        return { changes: [], nextChangesToken: null, changesTokenExpired: false };
+        return { changes: [], deletedRecordIds: [], nextChangesToken: null, changesTokenExpired: false };
       }
       const res = await HealthConnect.getChanges(token);
       return {
         changes: res?.changes || [],
+        deletedRecordIds: (res?.changes || [])
+          .filter((c) => c.type === 'Deletion' || c.recordId)
+          .map((c) => c.recordId)
+          .filter(Boolean),
         nextChangesToken: res?.nextChangesToken || null,
         changesTokenExpired: Boolean(res?.changesTokenExpired),
       };
     } catch (e) {
       console.warn('HealthConnect readChanges error:', e.message);
-      return { changes: [], nextChangesToken: null, changesTokenExpired: true };
+      return { changes: [], deletedRecordIds: [], nextChangesToken: null, changesTokenExpired: true };
     }
   }
 }

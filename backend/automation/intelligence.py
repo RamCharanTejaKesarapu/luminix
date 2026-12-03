@@ -5,6 +5,7 @@ Heart Health Monitoring, and Luna AI Automated Insights Engine.
 
 from __future__ import annotations
 
+import re
 import hashlib
 import os
 import statistics
@@ -59,12 +60,17 @@ def update_user_settings(user_id: str, updates: Dict[str, Any]) -> Dict[str, Any
         "notify_daily_summary",
         "notify_sleep_summary",
         "notify_weekly_report",
+        "notify_monthly_report",
         "notify_sync_status",
         "notify_device_alerts",
         "notify_activity_reminders",
         "email_authorized",
         "push_enabled",
         "push_token",
+        "quiet_hours_start",
+        "quiet_hours_end",
+        "insights_enabled",
+        "mask_sensitive_previews",
         "cooldown_minutes",
     }
     with get_session() as s:
@@ -79,6 +85,14 @@ def update_user_settings(user_id: str, updates: Dict[str, Any]) -> Dict[str, Any
                         ZoneInfo(str(v))
                     except Exception:
                         continue
+                elif k in ("quiet_hours_start", "quiet_hours_end"):
+                    v_str = str(v).strip()
+                    if v_str == "":
+                        setattr(row, k, None)
+                        continue
+                    if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", v_str):
+                        continue
+                    v = v_str
                 setattr(row, k, int(v) if isinstance(v, bool) else v)
         row.updated_at = datetime.now(timezone.utc)
         s.commit()
@@ -90,6 +104,7 @@ def _settings_to_dict(row: UserAutomationSettings) -> Dict[str, Any]:
     return {
         "user_id": row.user_id,
         "timezone_name": row.timezone_name or "UTC",
+        "insights_enabled": bool(getattr(row, "insights_enabled", 1) if getattr(row, "insights_enabled", 1) is not None else 1),
         "goals": {
             "step_goal": row.step_goal,
             "active_calories_goal": row.active_calories_goal,
@@ -101,11 +116,15 @@ def _settings_to_dict(row: UserAutomationSettings) -> Dict[str, Any]:
             "daily_summary": bool(row.notify_daily_summary),
             "sleep_summary": bool(row.notify_sleep_summary),
             "weekly_report": bool(row.notify_weekly_report),
+            "monthly_report": bool(getattr(row, "notify_monthly_report", 1) if getattr(row, "notify_monthly_report", 1) is not None else 1),
             "sync_status": bool(row.notify_sync_status),
             "device_alerts": bool(row.notify_device_alerts),
             "activity_reminders": bool(row.notify_activity_reminders),
             "email_authorized": bool(row.email_authorized),
             "push_enabled": bool(row.push_enabled),
+            "quiet_hours_start": getattr(row, "quiet_hours_start", None),
+            "quiet_hours_end": getattr(row, "quiet_hours_end", None),
+            "mask_sensitive_previews": bool(getattr(row, "mask_sensitive_previews", 1) if getattr(row, "mask_sensitive_previews", 1) is not None else 1),
             "cooldown_minutes": row.cooldown_minutes,
         },
     }
@@ -397,18 +416,28 @@ def _store_deduplicated_insight(
     severity: str,
     source: str,
     data_period: str,
+    confidence: float = 0.8,
+    data_quality: str = "medium",
+    ttl_hours: int = 168,
 ) -> Optional[Dict[str, Any]]:
     fp_raw = f"{user_id}|{category}|{title}|{data_period}"
     fingerprint = hashlib.sha256(fp_raw.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(hours=max(1, ttl_hours))
 
     with get_session() as s:
         existing = (
             s.query(AutomationInsight)
             .filter(AutomationInsight.user_id == user_id, AutomationInsight.fingerprint == fingerprint)
+            .order_by(AutomationInsight.created_at.desc())
             .first()
         )
         if existing:
-            return None
+            exp = getattr(existing, "expires_at", None)
+            if exp and exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp is None or exp > now:
+                return None
         row = AutomationInsight(
             user_id=user_id,
             category=category,
@@ -418,6 +447,9 @@ def _store_deduplicated_insight(
             severity=severity,
             source=source,
             data_period=data_period,
+            confidence=round(float(confidence), 2),
+            data_quality=data_quality,
+            expires_at=expires,
         )
         s.add(row)
         s.commit()
@@ -430,6 +462,9 @@ def _store_deduplicated_insight(
             "severity": row.severity,
             "source": row.source,
             "data_period": row.data_period,
+            "confidence": getattr(row, "confidence", None),
+            "data_quality": getattr(row, "data_quality", "medium"),
+            "expires_at": row.expires_at.isoformat() if getattr(row, "expires_at", None) else None,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }
 
@@ -439,21 +474,38 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
     Phase 6: Evaluates sleep, activity, heart, and sync health to produce deduplicated
     insights, optionally enriched by Luna Gemini (with sanitized metrics only).
     """
+    settings = get_or_create_settings(user_id)
     sleep_info = analyze_sleep_intelligence(user_id)
     activity_info = analyze_activity_intelligence(user_id)
     heart_info = analyze_heart_health(user_id)
 
-    candidates: List[Dict[str, str]] = []
+    if not settings.get("insights_enabled", True):
+        return {
+            "user_id": user_id,
+            "insights_enabled": False,
+            "new_insights_count": 0,
+            "duplicates_prevented": 0,
+            "new_insights": [],
+            "ai_mode": "disabled_by_user",
+            "sleep": sleep_info,
+            "activity": activity_info,
+            "heart": heart_info,
+        }
+
+    candidates: List[Dict[str, Any]] = []
     today_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     if sleep_info.get("pattern_shift"):
         ps = sleep_info["pattern_shift"]
+        nights = int(sleep_info.get("nights_analyzed") or 0)
         candidates.append({
             "category": "sleep",
             "title": f"Sleep pattern shifted ({ps['direction']})",
             "summary": ps["message"],
             "severity": "notice",
             "period": sleep_info.get("latest_date") or today_key,
+            "confidence": 0.9 if nights >= 7 else 0.72,
+            "data_quality": "high" if nights >= 7 else "medium",
         })
     elif sleep_info.get("incomplete_records_ignored", 0) > 0 and not sleep_info.get("available"):
         candidates.append({
@@ -462,11 +514,15 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
             "summary": "Only fragmentary sleep records (<60 min) are available; no sleep trend conclusion drawn.",
             "severity": "info",
             "period": today_key,
+            "confidence": 0.55,
+            "data_quality": "low",
         })
 
     if activity_info.get("available"):
         wk = activity_info.get("weekly_summary") or {}
         latest_day = activity_info.get("latest_day") or {}
+        days_tracked = int(activity_info.get("days_tracked_30d") or 0)
+        q_act = "high" if days_tracked >= 7 else "medium"
         if latest_day.get("step_goal_progress_pct") is not None and latest_day["step_goal_progress_pct"] >= 100:
             candidates.append({
                 "category": "activity",
@@ -474,6 +530,8 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
                 "summary": f"Reached {latest_day['steps']} steps ({latest_day['step_goal_progress_pct']}% of your configured goal).",
                 "severity": "positive",
                 "period": latest_day.get("date") or today_key,
+                "confidence": 0.95,
+                "data_quality": q_act,
             })
         if wk.get("workout_goal_progress_pct") is not None:
             candidates.append({
@@ -482,6 +540,8 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
                 "summary": f"{wk.get('exercise_sessions', 0)} workout sessions logged ({wk.get('workout_goal_progress_pct')}% of your weekly target). {activity_info.get('recovery_observation', '')}".strip(),
                 "severity": "info",
                 "period": wk.get("period_key") or today_key,
+                "confidence": 0.88 if days_tracked >= 5 else 0.7,
+                "data_quality": q_act,
             })
 
     for ch in heart_info.get("unusual_changes", []):
@@ -492,6 +552,8 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
                 "summary": f"{ch['message']} {NON_MEDICAL_DISCLAIMER}",
                 "severity": "attention",
                 "period": today_key,
+                "confidence": 0.85,
+                "data_quality": "high",
             })
 
     # Check missed sync > 48 hours
@@ -546,6 +608,7 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
             ai_source = "rule_engine_fallback"
 
     newly_created: List[Dict[str, Any]] = []
+    duplicates_prevented = 0
     for cand in candidates:
         stored = _store_deduplicated_insight(
             user_id=user_id,
@@ -555,13 +618,19 @@ def evaluate_luna_insights(user_id: str, use_ai: bool = True) -> Dict[str, Any]:
             severity=cand["severity"],
             source=ai_source if cand["category"] == "luna_ai" else "rule_engine",
             data_period=cand["period"],
+            confidence=cand.get("confidence", 0.8),
+            data_quality=cand.get("data_quality", "medium"),
         )
         if stored:
             newly_created.append(stored)
+        else:
+            duplicates_prevented += 1
 
     return {
         "user_id": user_id,
+        "insights_enabled": True,
         "new_insights_count": len(newly_created),
+        "duplicates_prevented": duplicates_prevented,
         "new_insights": newly_created,
         "ai_mode": ai_source,
         "sleep": sleep_info,
@@ -588,6 +657,9 @@ def list_user_insights(user_id: str, limit: int = 25) -> List[Dict[str, Any]]:
                 "severity": r.severity,
                 "source": r.source,
                 "data_period": r.data_period,
+                "confidence": getattr(r, "confidence", None),
+                "data_quality": getattr(r, "data_quality", "medium"),
+                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in rows

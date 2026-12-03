@@ -522,3 +522,122 @@ def test_scheduler_lifecycle_and_database_failure_resilience(monkeypatch):
     assert health_res.status_code == 200
     assert health_res.json()["status"] == "ok"
 
+
+def test_quiet_hours_preview_redaction_recurring_reports_and_executions():
+    from automation.notifications_reports import retry_pending_notifications
+    from automation.scheduler import schedule_recurring_user_automations
+    from automation.intelligence import update_user_settings
+    from database.db import AutomationExecution, AutomationReport
+
+    client = TestClient(app)
+    uid, user_tok = _register_and_token(f"qh_{uuid.uuid4().hex[:6]}@test.com", role="user")
+    _aid, admin_tok = _register_and_token(f"qhadm_{uuid.uuid4().hex[:6]}@test.com", role="admin")
+
+    # Configure wraparound quiet hours covering all UTC hours right around now
+    now_utc = datetime.now(timezone.utc)
+    q_start = (now_utc - timedelta(hours=1)).strftime("%H:%M")
+    q_end = (now_utc + timedelta(hours=2)).strftime("%H:%M")
+    update_user_settings(
+        str(uid),
+        {
+            "timezone_name": "UTC",
+            "quiet_hours_start": q_start,
+            "quiet_hours_end": q_end,
+            "push_enabled": True,
+            "mask_sensitive_previews": True,
+        },
+    )
+
+    res_qh = dispatch_notification(
+        user_id=str(uid),
+        category="daily_summary",
+        title="Heart & Activity Update",
+        message="Steps 10200, HR 64 bpm",
+        channels=["push", "in_app"],
+        reference_time=now_utc,
+    )
+    assert res_qh["status"] == "deferred_quiet_hours"
+    push_rec = next(r for r in res_qh["records"] if r["channel"] == "push")
+    assert push_rec["preview_masked"] is True
+
+    # Clear quiet hours and flush deferred notifications
+    update_user_settings(str(uid), {"quiet_hours_start": "", "quiet_hours_end": ""})
+    # Force due retry time via reference window bypass: update row next_retry_at
+    from database.db import AutomationNotification
+    with get_session() as s:
+        s.query(AutomationNotification).filter(AutomationNotification.user_id == str(uid)).update(
+            {"next_retry_at": now_utc - timedelta(minutes=1)}
+        )
+        s.commit()
+    rel = retry_pending_notifications(limit=20)
+    assert rel["delivered"] >= 2
+
+    # Recurring report scheduler idempotency (never duplicates same daily period)
+    sched_1 = schedule_recurring_user_automations(reference_time=now_utc)
+    assert sched_1["scheduled"]["daily"] >= 1
+    run_res = run_pending_jobs(limit=20)
+    assert run_res["succeeded"] >= 1
+
+    # Verify AutomationExecution logged & report not duplicated on re-trigger
+    with get_session() as s:
+        exec_count = s.query(AutomationExecution).count()
+        assert exec_count >= 1
+        rep_count_before = s.query(AutomationReport).filter(
+            AutomationReport.user_id == str(uid), AutomationReport.report_type == "daily"
+        ).count()
+    # Re-generate with skip_if_exists via direct call
+    rep_again = generate_health_report(user_id=str(uid), report_type="daily", reference_time=now_utc, skip_if_exists=True)
+    assert rep_again["already_generated"] is True
+    with get_session() as s:
+        rep_count_after = s.query(AutomationReport).filter(
+            AutomationReport.user_id == str(uid), AutomationReport.report_type == "daily"
+        ).count()
+        assert rep_count_after == rep_count_before
+
+    # Enqueue a pending job & test admin safe cancel + DB backup + restore test + 6-section snapshot
+    queued = enqueue_job(job_type="enforce_data_retention", user_id=str(uid))
+    c_res = client.post(
+        f"/api/v1/automation/admin/jobs/{queued['id']}/cancel",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+    )
+    assert c_res.status_code == 200
+    assert c_res.json()["cancelled"] is True
+
+    bkp_res = client.post(
+        "/api/v1/automation/admin/database/backup",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+    )
+    assert bkp_res.status_code == 200
+    bkp = bkp_res.json()
+    assert bkp["integrity_status"] == "verified"
+    assert bkp["restore_tested"] is True
+    assert bkp["tables_verified"] > 5
+
+    cc_res = client.get(
+        "/api/v1/automation/admin/control-center",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+    )
+    assert cc_res.status_code == 200
+    cc = cc_res.json()
+    for required_key in (
+        "provider_diagnostics",
+        "jobs",
+        "data_transfer",
+        "ai_automation",
+        "notifications",
+        "database",
+    ):
+        assert required_key in cc
+    assert len(cc["jobs"]["execution_history"]) >= 1
+    assert cc["database"]["connected"] is True
+    assert cc["database"]["backup_verification_status"] == "verified"
+    fb_diag = next(p for p in cc["provider_diagnostics"] if p["provider"] == "fitbit")
+    assert fb_diag["operational_status"] == "unconfigured"  # never hardcoded green
+
+    # Analytics period endpoints
+    for period in ("daily", "weekly", "monthly"):
+        an_res = client.get(f"/api/health/analytics/{period}?user_id={uid}", headers={"Authorization": f"Bearer {user_tok}"})
+        assert an_res.status_code == 200
+        assert an_res.json()["period_type"] == period
+
+
