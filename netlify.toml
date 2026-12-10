@@ -50,6 +50,11 @@
   to = "/.netlify/functions/health-bridge-api/:splat"
   status = 200
 
+[[redirects]]
+  from = "/api/creator-support/*"
+  to = "/.netlify/functions/creator-support-api/:splat"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]
@@ -95,4 +100,14 @@
 [[redirects]]
   from = "/companion"
   to = "/companion.html"
+  status = 200
+
+[[redirects]]
+  from = "/support-creator"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/support-history"
+  to = "/index.html"
   status = 200

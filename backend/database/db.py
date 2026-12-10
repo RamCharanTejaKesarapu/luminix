@@ -74,13 +74,47 @@ class CreatorDonation(Base):
     __tablename__ = "creator_donations"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    donation_uuid = Column(String(64), unique=True, nullable=True, index=True)
+    user_id = Column(String(128), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    verified_at = Column(DateTime(timezone=True), nullable=True)
     client_ip = Column(String(64), nullable=False, index=True)
     name = Column(String(128), nullable=False)
     email = Column(String(255), nullable=True, index=True)
     amount = Column(Float, nullable=False)
+    currency = Column(String(8), default="INR", nullable=False)
+    amount_paise = Column(Integer, nullable=True)
     note = Column(Text, nullable=True)
     channel = Column(String(64), nullable=True)
+    anonymous = Column(Integer, default=0)
+    payment_provider = Column(String(32), default="razorpay", index=True)
+    provider_order_id = Column(String(128), unique=True, nullable=True, index=True)
+    provider_payment_id = Column(String(128), unique=True, nullable=True, index=True)
+    provider_signature_verified = Column(Integer, default=0)
+    payment_status = Column(String(32), default="pending", index=True)
+    refund_status = Column(String(32), default="none", index=True)
+    refund_id = Column(String(128), nullable=True)
+    refund_amount_paise = Column(Integer, default=0)
+    receipt_number = Column(String(64), unique=True, nullable=True)
+    failure_reason = Column(Text, nullable=True)
+    idempotency_key = Column(String(128), unique=True, nullable=True, index=True)
+
+
+class PaymentWebhookEvent(Base):
+    """Idempotent ledger for verified Razorpay / gateway webhook events."""
+
+    __tablename__ = "payment_webhook_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    event_id = Column(String(128), unique=True, nullable=False, index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    provider = Column(String(32), default="razorpay", index=True)
+    provider_order_id = Column(String(128), nullable=True, index=True)
+    provider_payment_id = Column(String(128), nullable=True, index=True)
+    payload_sha256 = Column(String(64), nullable=False)
+    processed_status = Column(String(32), default="processed")
+    received_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
 
 class HealthSample(Base):
@@ -613,6 +647,26 @@ def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
             ("last_error", "TEXT"),
             ("preview_masked", "INTEGER DEFAULT 1"),
         ],
+        "creator_donations": [
+            ("donation_uuid", "VARCHAR(64)"),
+            ("user_id", "VARCHAR(128)"),
+            ("updated_at", "DATETIME"),
+            ("verified_at", "DATETIME"),
+            ("currency", "VARCHAR(8) DEFAULT 'INR'"),
+            ("amount_paise", "INTEGER"),
+            ("anonymous", "INTEGER DEFAULT 0"),
+            ("payment_provider", "VARCHAR(32) DEFAULT 'razorpay'"),
+            ("provider_order_id", "VARCHAR(128)"),
+            ("provider_payment_id", "VARCHAR(128)"),
+            ("provider_signature_verified", "INTEGER DEFAULT 0"),
+            ("payment_status", "VARCHAR(32) DEFAULT 'pending'"),
+            ("refund_status", "VARCHAR(32) DEFAULT 'none'"),
+            ("refund_id", "VARCHAR(128)"),
+            ("refund_amount_paise", "INTEGER DEFAULT 0"),
+            ("receipt_number", "VARCHAR(64)"),
+            ("failure_reason", "TEXT"),
+            ("idempotency_key", "VARCHAR(128)"),
+        ],
     }
     try:
         with _engine.connect() as conn:
@@ -622,6 +676,13 @@ def init_db(db_path: str | Path = "./data/health_intel.sqlite") -> None:
                 for col_name, col_ddl in col_defs:
                     if col_name not in existing_cols:
                         conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_ddl}"))
+            for idx_sql in (
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_creator_donations_uuid_u ON creator_donations (donation_uuid) WHERE donation_uuid IS NOT NULL",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_creator_donations_order_u ON creator_donations (provider_order_id) WHERE provider_order_id IS NOT NULL",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_creator_donations_pay_u ON creator_donations (provider_payment_id) WHERE provider_payment_id IS NOT NULL",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_creator_donations_idem_u ON creator_donations (idempotency_key) WHERE idempotency_key IS NOT NULL",
+            ):
+                conn.execute(text(idx_sql))
             conn.commit()
     except Exception:
         pass
@@ -662,6 +723,8 @@ def run_health_bridge_migrations(db_path: str | Path = "./data/health_intel.sqli
             "automation_notifications",
             "automation_reports",
             "database_backups",
+            "creator_donations",
+            "payment_webhook_events",
         ],
     }
 
@@ -989,6 +1052,10 @@ def delete_user_account(user_id: int) -> bool:
             s.query(model_cls).filter(
                 (model_cls.user_id == user_label) | (model_cls.user_id == user_email)
             ).delete()
+        # Anonymize user identity/email on payment ledger while preserving accounting integrity
+        s.query(CreatorDonation).filter(
+            (CreatorDonation.user_id == user_label) | (CreatorDonation.email == user_email)
+        ).update({"user_id": None, "email": None, "name": "Anonymous Supporter", "anonymous": 1})
         # Delete user
         s.delete(user)
         s.commit()

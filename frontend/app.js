@@ -132,9 +132,14 @@ let isCameraMirrored = true;
 
 // ── Navigation Router ──────────────────────────────────────────
 window.nav = function(view) {
-    if (!window.requireAuth || !window.requireAuth()) {
+    const publicViews = ['support-creator', 'privacy', 'terms', 'accessibility'];
+    const authed = Boolean(window.requireAuth && window.requireAuth());
+    if (!authed && !publicViews.includes(view)) {
         window.renderAuthView?.();
         return;
+    }
+    if (!authed && publicViews.includes(view)) {
+        document.getElementById('app-shell')?.classList.remove('auth-locked');
     }
     if (currentView === 'live-pose') stopPoseEngine();
     if (currentView === 'gym' && window.stopGym) window.stopGym();
@@ -157,6 +162,8 @@ window.nav = function(view) {
         'luna': 'Luna AI & Clinical Studio — Health Intelligence & Reporting | Luminix',
         'connect': 'Connect with Lumi — Wearable & Health Hardware Hub | Luminix',
         'control-center': 'Automation Control Center — Ecosystem Telemetry | Luminix',
+        'support-creator': 'Donate to Creator — Razorpay Checkout | Luminix',
+        'support-history': 'Donation History — Donate to Creator | Luminix',
         'export': 'Luna AI & Clinical Studio — Health Intelligence & Reporting | Luminix',
         'privacy': 'Privacy Policy — Zero-Leak Telemetry Covenant | Luminix',
         'terms': 'Terms of Service — Biomechanical Telemetry Covenant | Luminix',
@@ -172,6 +179,8 @@ window.nav = function(view) {
         'luna': (typeof t === 'function' ? t('nav.lunaAIClinical') : 'Luna AI & Clinical Studio'),
         'connect': (typeof t === 'function' ? t('nav.connectWearables') : 'Connect with Lumi (Wearables & Mobile)'),
         'control-center': 'Automation Control Center',
+        'support-creator': 'Donate to Creator',
+        'support-history': 'Donation History',
         'export': (typeof t === 'function' ? t('nav.lunaAIClinical') : 'Luna AI & Clinical Studio'),
         'privacy': 'Zero-Leak Privacy Covenant',
         'terms': 'Biomechanical Terms of Service',
@@ -234,11 +243,28 @@ window.nav = function(view) {
             setTimeout(() => window.LuminixAutomation?.refresh?.(), 150);
             break;
         case 'control-center': window.LuminixAutomation?.renderControlCenter?.(container); break;
+        case 'support-creator': window.LuminixCreatorSupport?.renderSupportPage?.(container); break;
+        case 'support-history': window.LuminixCreatorSupport?.renderHistoryPage?.(container); break;
         case 'export': renderLuna(container); break;
         case 'privacy': renderPrivacyView(container); break;
         case 'terms': renderTermsView(container); break;
         case 'accessibility': renderAccessibilityView(container); break;
         default: renderDashboard(container);
+    }
+
+    if (window.history && window.history.replaceState) {
+        if (view === 'support-creator') {
+            window.history.replaceState({}, '', '/support-creator');
+        } else if (view === 'support-history') {
+            window.history.replaceState({}, '', '/support-history');
+        } else if (window.location.pathname === '/support-creator' || window.location.pathname === '/support-history') {
+            window.history.replaceState({}, '', '/');
+        }
+    }
+    if (window._luminixSkipNextPageTransition) {
+        window._luminixSkipNextPageTransition = false;
+    } else {
+        window.PageTransition?.applyToContainer?.(container);
     }
 
     // Prepend Breadcrumbs for All Non-Dashboard Module Views
@@ -753,7 +779,7 @@ const SEARCH_INDEX = [
     // Creator & Dossier
     { id: 'cr-story', title: 'Creator Dossier: Luno', category: 'Creator', desc: 'The story and vision behind Luminix (@LUNO895)', action: () => window.openCreatorModal('story') },
     { id: 'cr-tech', title: 'Architect Tech Arsenal', category: 'Creator', desc: 'FastAPI, MediaPipe, Three.js, WebGL & Gemini Architecture', action: () => window.openCreatorModal('story') },
-    { id: 'cr-donate', title: 'Support & Donate to Architect', category: 'Creator', desc: 'Contribute to autonomous open-source health intelligence', action: () => window.openCreatorModal('donate') },
+    { id: 'cr-donate', title: 'Donate to Creator', category: 'Creator', desc: 'Donate to support autonomous open-source health intelligence', action: () => window.openCreatorModal('donate') },
     { id: 'cr-contact', title: 'Encrypted Contact Channel', category: 'Creator', desc: 'Direct message to Luno (luno97802@gmail.com)', action: () => window.toggleContactModal() }
 ];
 
@@ -1018,14 +1044,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     window.updateUserProfileUI?.();
 
+    const initPath = (window.location && window.location.pathname) || '/';
     if (window.luminixAuth?.isAuthenticated()) {
         document.getElementById('app-shell')?.classList.remove('auth-locked');
-        nav('dashboard');
+        if (initPath === '/support-creator') nav('support-creator');
+        else if (initPath === '/support-history') nav('support-history');
+        else nav('dashboard');
 
         // Personalize Your Sanctuary filling modal: check after login/dashboard initialization
         setTimeout(() => {
             window.checkBiometricOnboarding?.();
         }, 1200);
+    } else if (initPath === '/support-creator') {
+        nav('support-creator');
     } else {
         window.renderAuthView?.();
         // NEVER prompt personalization onboarding while on unauthenticated login page
@@ -3848,7 +3879,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                 <div class="creator-modal-tabs">
                     <button class="creator-tab-btn active" id="c-tab-btn-story" onclick="window.switchCreatorTab('story')">📜 Creator Story</button>
                     <button class="creator-tab-btn" id="c-tab-btn-arsenal" onclick="window.switchCreatorTab('arsenal')">⚡ Tech Arsenal</button>
-                    <button class="creator-tab-btn" id="c-tab-btn-donate" onclick="window.switchCreatorTab('donate')">❤️ Donate & Support</button>
+                    <button class="creator-tab-btn" id="c-tab-btn-donate" onclick="window.switchCreatorTab('donate')">❤️ Donate to Creator</button>
                     <button class="creator-tab-btn" id="c-tab-btn-connect" onclick="window.switchCreatorTab('connect')">📬 Connect</button>
                 </div>
 
@@ -3969,88 +4000,11 @@ window.openCreatorModal = function(initialTab = 'story') {
                         </div>
                     </div>
 
-                    <!-- Tab 3: Donate & Support -->
+                    <!-- Tab 3: Donate to Creator (Razorpay) -->
                     <div id="c-pane-donate" class="creator-pane" style="display:none;">
-                        <div style="background:radial-gradient(circle at 10% 20%, rgba(224,35,28,0.12), transparent 50%), rgba(16,21,29,0.8); border:1px solid rgba(224,35,28,0.3); border-radius:8px; padding:20px; margin-bottom:20px;">
-                            <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-                                <span style="font-size:22px;">❤️</span>
-                                <h4 style="margin:0; font-size:16px; color:var(--bone); font-family:var(--font-display);">Support Luno's Craft</h4>
-                            </div>
-                            <p style="font-size:13px; line-height:1.7; color:var(--bone-sub); margin:0;">
-                                Luminix is completely free, open, and independent. Your support directly helps fund cloud GPU inference, Gemini API tokens, camera hardware testing, and late-night coding fuel!
-                            </p>
-                        </div>
-
-                        <!-- Donation Amount Selection -->
-                        <div style="margin-bottom:20px;">
-                            <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:10px;">SELECT CONTRIBUTION TIER</div>
-                            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px;" id="donation-tiers-grid">
-                                <div class="donation-tier-card" onclick="window.selectDonationTier(5, this)">
-                                    <div style="font-size:18px; font-weight:700; color:var(--bone); font-family:var(--font-mono);">$5</div>
-                                    <div style="font-size:11px; color:var(--vermilion); font-weight:600; margin-top:2px;">☕ Coffee Pass</div>
-                                    <div style="font-size:10px; color:var(--muted); margin-top:4px;">Powers midnight commits</div>
-                                </div>
-                                <div class="donation-tier-card selected" onclick="window.selectDonationTier(15, this)">
-                                    <div style="font-size:18px; font-weight:700; color:var(--bone); font-family:var(--font-mono);">$15</div>
-                                    <div style="font-size:11px; color:var(--vermilion); font-weight:600; margin-top:2px;">⚡ GPU Compute</div>
-                                    <div style="font-size:10px; color:var(--muted); margin-top:4px;">Gemini API & inference</div>
-                                </div>
-                                <div class="donation-tier-card" onclick="window.selectDonationTier(30, this)">
-                                    <div style="font-size:18px; font-weight:700; color:var(--bone); font-family:var(--font-mono);">$30</div>
-                                    <div style="font-size:11px; color:var(--vermilion); font-weight:600; margin-top:2px;">🔬 Sensor Lab</div>
-                                    <div style="font-size:10px; color:var(--muted); margin-top:4px;">Vision test hardware</div>
-                                </div>
-                                <div class="donation-tier-card" onclick="window.selectDonationTier(50, this)">
-                                    <div style="font-size:18px; font-weight:700; color:var(--bone); font-family:var(--font-mono);">$50</div>
-                                    <div style="font-size:11px; color:var(--vermilion); font-weight:600; margin-top:2px;">⚔️ Master Patron</div>
-                                    <div style="font-size:10px; color:var(--muted); margin-top:4px;">Heavenly Restriction tier</div>
-                                </div>
-                            </div>
-                            <div style="display:flex; align-items:center; gap:10px; margin-top:12px;">
-                                <span style="font-family:var(--font-mono); font-size:12px; color:var(--bone-dim);">Custom Amount ($):</span>
-                                <input type="number" id="custom-donation-input" value="15" min="1" max="5000" style="background:rgba(12,16,22,0.9); border:1px solid rgba(223,231,224,0.2); color:#fff; font-family:var(--font-mono); font-size:14px; padding:6px 12px; border-radius:4px; width:100px;" oninput="window.onCustomDonationChange(this.value)" />
-                            </div>
-                        </div>
-
-                        <!-- Direct Support & Connect Channels (Privacy-Safe) -->
-                        <div style="margin-bottom:20px; background:rgba(255,255,255,0.02); border:1px solid rgba(223,231,224,0.12); border-radius:8px; padding:16px;">
-                            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
-                                <span style="font-size:16px;">🔒</span>
-                                <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase; font-weight:700;">DIRECT CONTRIBUTION & CONTACT</div>
-                            </div>
-                            <p style="font-size:12px; color:var(--bone-sub); line-height:1.6; margin:0 0 14px;">
-                                To protect personal privacy and financial security, direct bank accounts, UPI IDs, and cryptocurrency addresses are not publicly displayed. If you wish to sponsor compute resources, support the creator directly, or collaborate, please reach out to Luno personally:
-                            </p>
-                            <div style="display:flex; flex-wrap:wrap; gap:10px;">
-                                <button type="button" onclick="window.switchCreatorTab('connect')" class="creator-copy-btn" style="font-size:11px; padding:8px 14px; text-transform:uppercase; display:inline-flex; align-items:center; gap:6px; background:rgba(224,35,28,0.2); border-color:var(--vermilion); color:#ffffff; cursor:pointer;">
-                                    <span>📬</span> Open Connect Tab
-                                </button>
-                                <a href="mailto:luno97802@gmail.com" class="creator-copy-btn" style="font-size:11px; padding:8px 14px; text-transform:uppercase; display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
-                                    <span>✉️</span> Direct Email
-                                </a>
-                                <a href="https://github.com/LUNO895" target="_blank" rel="noopener noreferrer" class="creator-copy-btn" style="font-size:11px; padding:8px 14px; text-transform:uppercase; display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
-                                    <span>🐙</span> GitHub @LUNO895
-                                </a>
-                            </div>
-                        </div>
-
-                        <!-- Interactive Contribution Simulation & Personal Gratitude Form -->
-                        <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(223,231,224,0.12); border-radius:8px; padding:16px;">
-                            <h5 style="margin:0 0 10px; font-size:13px; color:var(--bone); font-family:var(--font-mono);">CONFIRM DONATION & LEAVE NOTE FOR LUNO</h5>
-                            <form onsubmit="window.submitCreatorDonation(event)" style="display:flex; flex-direction:column; gap:10px;">
-                                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-                                    <input type="text" id="donor-name-input" placeholder="Your Name / Handle" style="background:rgba(12,16,22,0.9); border:1px solid rgba(223,231,224,0.18); color:#fff; font-size:12px; padding:8px 12px; border-radius:4px;" required />
-                                    <input type="email" id="donor-email-input" placeholder="Your Email (Optional)" style="background:rgba(12,16,22,0.9); border:1px solid rgba(223,231,224,0.18); color:#fff; font-size:12px; padding:8px 12px; border-radius:4px;" />
-                                </div>
-                                <textarea id="donor-note-input" rows="2" placeholder="Leave an encouraging note or feature request for the creator..." style="background:rgba(12,16,22,0.9); border:1px solid rgba(223,231,224,0.18); color:#fff; font-size:12px; padding:8px 12px; border-radius:4px; resize:none;"></textarea>
-                                <button type="submit" id="donor-submit-btn" onclick="window.playDonationSound()" style="background:var(--vermilion); color:#fff; border:none; font-family:var(--font-mono); font-size:12px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; padding:10px 20px; border-radius:4px; cursor:pointer; box-shadow:0 0 15px rgba(224,35,28,0.4); transition:all 0.2s ease;">
-                                    ❤️ Confirm Contribution & Send Note →
-                                </button>
-                            </form>
-                            <div id="donation-gratitude-box" style="display:none; margin-top:14px; background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:6px; padding:14px; text-align:center;">
-                                <div style="font-size:24px; margin-bottom:4px;">🎉</div>
-                                <h4 style="margin:0 0 4px; font-size:14px; color:#10b981; font-family:var(--font-mono);">THANK YOU FOR YOUR SUPPORT!</h4>
-                                <p id="donation-gratitude-msg" style="margin:0; font-size:12px; color:var(--bone); line-height:1.5;">Your contribution has been recorded in the Luminix Creator Ledger. Luno deeply appreciates your partnership!</p>
+                        <div id="c-pane-donate-mount">
+                            <div style="padding:20px; text-align:center; font-family:var(--font-mono); font-size:12px; color:var(--bone-dim);">
+                                Loading Donate to Creator checkout...
                             </div>
                         </div>
                     </div>
@@ -4109,6 +4063,8 @@ window.closeCreatorModal = function() {
         overlay.classList.remove('active');
         document.body.style.overflow = '';
     }
+    const donateMount = document.getElementById('c-pane-donate-mount');
+    if (donateMount) donateMount.innerHTML = '';
 };
 
 window.switchCreatorTab = function(tabId) {
@@ -4124,6 +4080,12 @@ window.switchCreatorTab = function(tabId) {
             pane.style.display = (t === tabId) ? 'block' : 'none';
         }
     });
+    if (tabId === 'donate') {
+        const donateMount = document.getElementById('c-pane-donate-mount');
+        if (donateMount && window.LuminixCreatorSupport?.renderSupportPage) {
+            window.LuminixCreatorSupport.renderSupportPage(donateMount, { embedded: true });
+        }
+    }
     const overlay = document.getElementById('creator-modal-overlay');
     const modalBody = overlay ? overlay.querySelector('.creator-modal-body') : null;
     if (modalBody) modalBody.scrollTop = 0;

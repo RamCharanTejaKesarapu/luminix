@@ -275,6 +275,7 @@
         </div>
 
         <div id="cc-sec-history" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
+        <div id="cc-sec-creator-admin" class="hidden p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
       </section>
     `;
 
@@ -490,6 +491,13 @@
           await loadControlCenterData();
         });
       });
+
+      const creatorAdminBox = document.getElementById("cc-sec-creator-admin");
+      if (isAdmin && creatorAdminBox && window.LuminixCreatorSupport?.renderAdminSupportSection) {
+        window.LuminixCreatorSupport.renderAdminSupportSection(creatorAdminBox);
+      } else {
+        creatorAdminBox?.classList.add("hidden");
+      }
     }
 
     document.getElementById("cc-refresh-btn")?.addEventListener("click", loadControlCenterData);

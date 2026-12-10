@@ -386,6 +386,7 @@ window.luminixAuth = {
         } catch (_) {}
         this.clearSession();
         localStorage.removeItem('luminix_sanctuary_personalized');
+        localStorage.removeItem('luminix_guest_profile');
         sessionStorage.removeItem('luminix_onboarding_dismissed');
         const onboardingModal = document.getElementById('biometric-onboarding-modal');
         if (onboardingModal) {
@@ -396,6 +397,7 @@ window.luminixAuth = {
         if (window.stopGym) window.stopGym();
         window.closeUserProfileModal?.();
         window.updateUserProfileUI?.();
+        document.getElementById('app-shell')?.classList.add('auth-locked');
         window.renderAuthView?.();
     },
 
@@ -1831,9 +1833,9 @@ window.showChaosLoading = function(onComplete) {
                         <span class="chaos-status-badge">QUANTUM SYNC</span>
                     </div>
 
-                    <!-- Quantum Sync Graphic Banner -->
+                    <!-- Chaos Graphic Banner with Image 2 -->
                     <div class="chaos-art-banner">
-                        <img src="/assets/auth/quantum-sync-banner.svg" alt="Luminix Biometric Cloud Sync Telemetry" onerror="this.parentElement.style.display='none'">
+                        <img src="/assets/chaos_loading_overlay.jpg" alt="Chaos Loading" onerror="this.parentElement.style.display='none'">
                     </div>
 
                     <!-- Chaos Title Typography -->
@@ -1991,6 +1993,7 @@ window.onAuthSuccess = async function() {
             window.luminixFirebase.syncAccountOnLaunch();
         }
         if (window.nav) {
+            window._luminixSkipNextPageTransition = true;
             window.nav('dashboard');
         } else {
             window.location.href = '/';

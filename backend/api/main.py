@@ -40,6 +40,7 @@ from api.auth_routes import get_current_user, get_optional_user, router as auth_
 from api.health_routes import router as health_router  # noqa: E402
 from api.health_bridge_routes import router as health_bridge_router  # noqa: E402
 from api.automation_routes import router as automation_router  # noqa: E402
+from api.creator_support_routes import router as creator_support_router  # noqa: E402
 from health_bridge import HealthAnalyticsService  # noqa: E402
 from automation.scheduler import get_scheduler  # noqa: E402
 from auth.firewall import SecurityFirewallMiddleware, firewall  # noqa: E402
@@ -204,10 +205,21 @@ app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(health_bridge_router)
 app.include_router(automation_router)
+app.include_router(creator_support_router)
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
 def index_page() -> FileResponse:
+    path = STATIC_DIR / "index.html"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="frontend/index.html missing")
+    return FileResponse(path, media_type="text/html")
+
+
+@app.api_route("/support-creator", methods=["GET", "HEAD"])
+@app.api_route("/support-history", methods=["GET", "HEAD"])
+def support_creator_spa_pages() -> FileResponse:
+    """Serve the SPA entry shell directly for /support-creator and /support-history routes."""
     path = STATIC_DIR / "index.html"
     if not path.is_file():
         raise HTTPException(status_code=404, detail="frontend/index.html missing")
