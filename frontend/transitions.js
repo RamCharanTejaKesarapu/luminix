@@ -53,6 +53,9 @@
               </div>
               <span id="lum-task-status-badge" class="chaos-status-badge">RAZORPAY SECURE</span>
             </div>
+            <div class="chaos-art-banner">
+              <img src="/assets/chaos_shh_banner.jpg" alt="Chaos Loading" onerror="this.parentElement.style.display='none'">
+            </div>
             <h2 id="lum-task-title-text" class="chaos-title-glitch">INITIALIZING ORDER</h2>
             <div class="chaos-progress-wrapper">
               <div class="chaos-progress-border">

@@ -481,7 +481,7 @@ window.renderAuthView = async function() {
                 <form id="auth-form-login" class="space-y-4" onsubmit="submitAuthLogin(event)">
                     <div class="form-group-editorial">
                         <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-email" required placeholder="name@luminix.com" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                        <input type="email" id="auth-email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                     </div>
                     <div class="form-group-editorial">
                         <div class="flex justify-between items-center mb-1">
@@ -509,7 +509,7 @@ window.renderAuthView = async function() {
                     </div>
                     <div class="form-group-editorial">
                         <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-reg-email" required placeholder="name@luminix.com" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                        <input type="email" id="auth-reg-email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                     </div>
                     <div class="form-group-editorial">
                         <label class="form-label-editorial text-[10px]">${_t('auth.createPassword', 'CREATE PASSWORD (MIN. 8 CHARS)')}</label>
@@ -533,7 +533,7 @@ window.renderAuthView = async function() {
                     </div>
                     <div class="form-group-editorial">
                         <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-forgot-email" required placeholder="name@luminix.com" class="form-input-editorial">
+                        <input type="email" id="auth-forgot-email" required class="form-input-editorial">
                     </div>
                     <button type="submit" class="btn-editorial-primary w-full mt-2" id="auth-forgot-btn">
                         ${_t('auth.generateResetToken', 'GENERATE RESET TOKEN')} &rarr;
@@ -1833,9 +1833,9 @@ window.showChaosLoading = function(onComplete) {
                         <span class="chaos-status-badge">QUANTUM SYNC</span>
                     </div>
 
-                    <!-- Chaos Graphic Banner with Image 2 -->
+                    <!-- Chaos Graphic Banner (SHHHHHHHHH Artwork) -->
                     <div class="chaos-art-banner">
-                        <img src="/assets/chaos_loading_overlay.jpg" alt="Chaos Loading" onerror="this.parentElement.style.display='none'">
+                        <img src="/assets/chaos_shh_banner.jpg" alt="Chaos Loading" onerror="this.parentElement.style.display='none'">
                     </div>
 
                     <!-- Chaos Title Typography -->

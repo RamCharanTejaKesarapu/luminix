@@ -229,7 +229,7 @@
           ${sparksHtml}
           <div class="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div class="flex items-start gap-4">
-              <img src="/assets/dashboard/architect-avatar.jpg" alt="Luno — Luminix Creator" class="${embedded ? "w-12 h-12" : "w-16 h-16"} rounded-xl object-cover border-2 border-[var(--gold)] shadow-[0_0_20px_rgba(201,162,74,0.3)] shrink-0" />
+              <img src="/assets/dashboard/luno-admin-avatar.jpg" alt="Luno — Luminix Creator" class="${embedded ? "w-12 h-12" : "w-16 h-16"} rounded-xl object-cover border-2 border-[var(--gold)] shadow-[0_0_20px_rgba(201,162,74,0.3)] shrink-0" style="object-position:center 45%;" />
               <div>
                 <div class="text-[11px] font-mono uppercase tracking-[0.22em] text-[var(--gold)]">DONATE TO CREATOR // RAZORPAY</div>
                 <h1 class="font-display ${embedded ? "text-2xl" : "text-3xl md:text-4xl"} font-extrabold text-[var(--bone)] mt-1">Donate to Creator</h1>

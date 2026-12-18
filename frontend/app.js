@@ -1146,7 +1146,7 @@ async function renderDashboard(container) {
             <!-- Floating Peek Window -->
             <a class="peek" onclick="nav('live-pose')" aria-label="Preview: Sanmon Vision Camera">
                 <span class="peek-fr">
-                    <img src="/assets/biomechanics/sanmon-vision-preview.jpg" alt="Luminix Sanmon 60 FPS Biomechanical Pose Vision Preview" style="width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.92; transition:transform 0.5s ease, opacity 0.5s ease;" />
+                    <img class="peek-fr-img" src="/assets/biomechanics/sanmon-eyes-preview.jpg" alt="Luminix Sanmon 60 FPS Biomechanical Pose Vision Preview" />
                     <span class="peek-play">
                         <svg viewBox="0 0 22 22" fill="none"><path d="M8 5.6 16.4 11 8 16.4z" fill="#dfe7e0"/></svg>
                     </span>
@@ -1462,7 +1462,7 @@ async function renderDashboard(container) {
                 <div class="creator-spotlight-card" onclick="openCreatorModal('story')">
                     <div class="creator-card-inner">
                         <div class="creator-avatar-wrap">
-                            <img src="/assets/dashboard/architect-avatar.jpg" alt="Creator - Luno (@LUNO895)" class="creator-avatar-img" />
+                            <img src="/assets/dashboard/luno-admin-avatar.jpg" alt="Creator - Luno (@LUNO895)" class="creator-avatar-img" />
                             <span class="creator-verified-badge">⚡ ${_t('dashboard.architectTitle')}</span>
                         </div>
                         <div class="creator-info-main">
@@ -3861,7 +3861,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                 <div class="creator-modal-header">
                     <div class="flex items-center gap-3">
                         <div style="position:relative; width:38px; height:38px;">
-                            <img src="/assets/dashboard/architect-avatar.jpg" alt="Luno" style="width:100%; height:100%; border-radius:50%; object-fit:cover; border:2px solid var(--vermilion);" />
+                            <img src="/assets/dashboard/luno-admin-avatar.jpg" alt="Luno" style="width:100%; height:100%; border-radius:50%; object-fit:cover; object-position:center 45%; border:2px solid var(--vermilion);" />
                             <span style="position:absolute; bottom:-2px; right:-2px; width:10px; height:10px; background:#10b981; border:2px solid #0b0e14; border-radius:50%;"></span>
                         </div>
                         <div>
@@ -3889,7 +3889,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                     <div id="c-pane-story" class="creator-pane">
                         <div style="display:flex; gap:20px; align-items:flex-start; margin-bottom:20px; flex-wrap:wrap;">
                             <div style="width:110px; height:110px; flex-shrink:0; border-radius:8px; overflow:hidden; border:2px solid rgba(224,35,28,0.4); box-shadow:0 0 20px rgba(224,35,28,0.2);">
-                                <img src="/assets/dashboard/architect-avatar.jpg" alt="Luno" style="width:100%; height:100%; object-fit:cover;" />
+                                <img src="/assets/dashboard/luno-admin-avatar.jpg" alt="Luno" style="width:100%; height:100%; object-fit:cover; object-position:center 45%;" />
                             </div>
                             <div style="flex-grow:1; min-width:240px;">
                                 <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); letter-spacing:0.1em; text-transform:uppercase; margin-bottom:4px;">CREATOR DOSSIER // AUTONOMOUS CRAFT</div>
