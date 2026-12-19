@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sys
+import threading
 import uuid
+from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, Request, Response
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, EmailStr
 from fastapi.staticfiles import StaticFiles
@@ -187,7 +192,11 @@ app.add_middleware(SecurityFirewallMiddleware)
 async def no_cache_static_middleware(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/static/") or path == "/" or path.endswith(".html"):
+    if (
+        path.startswith("/static/")
+        or path in ("/", "/auth", "/privacy", "/terms", "/accessibility", "/companion", "/support-creator", "/support-history")
+        or path.endswith(".html")
+    ):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -428,14 +437,13 @@ def cook_suggest(payload: Dict[str, Any]) -> Dict[str, Any]:
     effective_key = custom_key or os.getenv("GEMINI_API_KEY")
     if effective_key:
         try:
-            if custom_key:
-                os.environ["GEMINI_API_KEY"] = custom_key
             from analysis_module.gemini_integration import generate_global_recipes_gemini, generate_ai_recipe_gemini
             ai_data = generate_global_recipes_gemini(
                 ingredients=ingredients,
                 cuisine=cuisine,
                 spice_level=spice_level,
                 diet_preference=diet,
+                api_key=effective_key,
             )
             if ai_data and isinstance(ai_data, dict) and ai_data.get("recipes"):
                 catalog["ai_recipes"] = ai_data["recipes"]
@@ -449,7 +457,7 @@ def cook_suggest(payload: Dict[str, Any]) -> Dict[str, Any]:
                 catalog["source"] = "gemini"
             else:
                 # Fallback to single AI recipe
-                single = generate_ai_recipe_gemini(ingredients, diet)
+                single = generate_ai_recipe_gemini(ingredients, diet, api_key=effective_key)
                 if single and "recipe_name" in single:
                     catalog["ai_recipes"] = [single]
                     catalog["recipes"] = [single]
@@ -817,8 +825,134 @@ def nutrition_metrics_simple(req: NutritionOnlyRequest) -> Dict[str, Any]:
 
 # ── Nutrition AI Food Analysis ────────────────────────────────────────────────
 
+_FOOD_PHOTO_DAILY_LIMIT = 5
+_food_photo_daily_lock = threading.Lock()
+_food_photo_daily_usage: Dict[tuple, int] = defaultdict(int)
+
+
+def _food_photo_identity(request: Request, current_user: Optional[Dict[str, Any]]) -> tuple:
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if current_user and current_user.get("id"):
+        ident = f"user:{current_user['id']}"
+    else:
+        ident = f"ip:{request.client.host if request.client else 'unknown'}"
+    return (ident, today)
+
+
+def _has_server_vision_key() -> bool:
+    return bool(
+        (os.getenv("GEMINI_API_KEY") or "").strip()
+        or (os.getenv("OPENAI_API_KEY") or "").strip()
+        or (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    )
+
+
 class FoodAnalysisRequest(BaseModel):
     food_query: str = Field(..., min_length=1, max_length=1000)
+
+
+class FoodPhotoAnalysisRequest(BaseModel):
+    image_base64: str = Field(..., min_length=32, max_length=7_000_000)
+    mime_type: str = Field("image/jpeg", max_length=64)
+    meal_hint: Optional[str] = Field("", max_length=300)
+    api_key: Optional[str] = Field(None, max_length=512)
+    provider: Optional[str] = Field("auto", max_length=32)
+
+
+@app.get("/v1/nutrition/ai-food-photo/quota")
+def nutrition_ai_food_photo_quota(
+    request: Request,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Returns remaining daily free AI photo scan quota for the current user/client."""
+    ident_key = _food_photo_identity(request, current_user)
+    with _food_photo_daily_lock:
+        used = int(_food_photo_daily_usage.get(ident_key, 0))
+    return {
+        "daily_limit": _FOOD_PHOTO_DAILY_LIMIT,
+        "used_today": used,
+        "remaining_today": max(0, _FOOD_PHOTO_DAILY_LIMIT - used),
+        "date": ident_key[1],
+        "server_ai_configured": _has_server_vision_key(),
+    }
+
+
+@app.post("/v1/nutrition/ai-food-photo")
+def nutrition_ai_food_photo(
+    req: FoodPhotoAnalysisRequest,
+    request: Request,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Analyze an uploaded/captured meal photo via vision AI (5 free scans/day or unlimited with custom user API key)."""
+    supplied_key = (req.api_key or "").strip()
+    using_custom_key = len(supplied_key) >= 8
+    ident_key = _food_photo_identity(request, current_user)
+
+    with _food_photo_daily_lock:
+        used_before = int(_food_photo_daily_usage.get(ident_key, 0))
+
+    if not using_custom_key and used_before >= _FOOD_PHOTO_DAILY_LIMIT:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"Daily free meal photo limit reached ({_FOOD_PHOTO_DAILY_LIMIT}/{_FOOD_PHOTO_DAILY_LIMIT} today). "
+                "Add your own custom Gemini, OpenAI, or OpenRouter API key to continue scanning today."
+            ),
+        )
+
+    try:
+        from analysis_module.gemini_integration import analyze_food_photo_vision
+
+        result = analyze_food_photo_vision(
+            image_base64=req.image_base64,
+            mime_type=req.mime_type,
+            meal_hint=req.meal_hint or "",
+            api_key=supplied_key if using_custom_key else None,
+            provider=req.provider,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        if "NO_VISION_API_KEY" in str(exc):
+            raise HTTPException(
+                status_code=503,
+                detail="No vision AI key is configured on the server yet. Add your own Gemini, OpenAI, or OpenRouter API key to analyze this photo.",
+            ) from exc
+        logging.getLogger("luminix.food_vision").warning("Food photo vision error: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Vision AI provider rejected the request or could not inspect this image. Check your API key or try a clearer meal photo.",
+        ) from exc
+    except Exception as exc:
+        logging.getLogger("luminix.food_vision").exception("Unexpected food photo analysis failure")
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to analyze meal photo right now. Verify your connection or API key and retry.",
+        ) from exc
+
+    if using_custom_key:
+        used_after = used_before
+    else:
+        with _food_photo_daily_lock:
+            _food_photo_daily_usage[ident_key] += 1
+            used_after = int(_food_photo_daily_usage[ident_key])
+
+    return {
+        "success": True,
+        "analysis": result["analysis"],
+        "source": result["source"],
+        "provider": result["provider"],
+        "model": result["model"],
+        "used_custom_key": using_custom_key,
+        "quota": {
+            "daily_limit": _FOOD_PHOTO_DAILY_LIMIT,
+            "used_today": used_after,
+            "remaining_today": max(0, _FOOD_PHOTO_DAILY_LIMIT - used_after),
+            "unlimited_custom_key": using_custom_key,
+            "date": ident_key[1],
+        },
+    }
+
 
 @app.post("/v1/nutrition/ai-food-analysis")
 def nutrition_ai_food_analysis(req: FoodAnalysisRequest) -> Dict[str, Any]:
@@ -1040,28 +1174,39 @@ def email_report_frontend(req: EmailReportRequest) -> Dict[str, Any]:
         except Exception:
             pass
 
-    out = OUTPUT / "email_report.pdf"
+    out = OUTPUT / f"email_report_{uuid.uuid4().hex[:12]}.pdf"
     try:
         export_combined_pdf(report_data, out)
         ok, message = send_report_email(req.email, out, report_summary=report_data)
         return {"sent": ok, "message": message}
-    except Exception as exc:
-        return {"sent": False, "message": str(exc)}
+    except Exception:
+        logging.getLogger("luminix.api").exception("Email report dispatch failed")
+        return {"sent": False, "message": "Unable to dispatch clinical email report at this time."}
+    finally:
+        out.unlink(missing_ok=True)
 
 
 # ── PDF Export (frontend-expected endpoint) ───────────────────────────────────
 
 @app.post("/v1/export/pdf")
-def export_pdf_frontend() -> FileResponse:
+def export_pdf_frontend(report: Optional[Dict[str, Any]] = Body(None)) -> FileResponse:
     """PDF export endpoint the frontend download button uses."""
-    data = _sample_report()
-    data["gym_plan"] = generate_daily_workout("full")
-    out = OUTPUT / "luminix_health_report.pdf"
+    data = _normalize_report(report) if report else _sample_report()
+    if not data.get("gym_plan"):
+        data["gym_plan"] = generate_daily_workout("full")
+    out = OUTPUT / f"luminix_health_report_{uuid.uuid4().hex[:12]}.pdf"
     try:
         export_combined_pdf(data, out)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    return FileResponse(out, filename="luminix_health_report.pdf", media_type="application/pdf")
+        out.unlink(missing_ok=True)
+        logging.getLogger("luminix.api").exception("PDF export generation failed")
+        raise HTTPException(status_code=500, detail="PDF export failed on server.") from exc
+    return FileResponse(
+        out,
+        filename="luminix_health_report.pdf",
+        media_type="application/pdf",
+        background=BackgroundTask(lambda p=out: p.unlink(missing_ok=True)),
+    )
 
 
 # ── Live Wearable & Mobile Telemetry Sync Service ────────────────────────────

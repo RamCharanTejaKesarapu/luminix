@@ -107,6 +107,64 @@ const YOGA_CRITERIA = {
             { name: 'Legs Elevated', joint: 'knee', target: '45° - 160°', fn: (l, p) => l.leftKnee >= 45 }
         ],
         cue: 'Balance on sit bones, lift legs, extend arms forward parallel to ground.'
+    },
+    "Child's Pose": {
+        targetHold: 15,
+        checks: [
+            { name: 'Knees Deeply Flexed', joint: 'knee', target: '< 75°', fn: (l, p) => l.leftKnee <= 80 || l.rightKnee <= 80 },
+            { name: 'Hips Settled Back', joint: 'hip', target: '< 85°', fn: (l, p) => l.leftHip <= 90 || l.rightHip <= 90 },
+            { name: 'Relaxed Reach', joint: 'arm', target: '> 130°', fn: (l, p) => l.leftElbow >= 125 || l.rightElbow >= 125 }
+        ],
+        cue: 'Sink hips toward heels, fold chest over thighs, breathe slowly and lengthen spine.'
+    },
+    'Pigeon Pose': {
+        targetHold: 15,
+        checks: [
+            { name: 'Front Knee Folded', joint: 'knee', target: '< 95°', fn: (l, p) => Math.min(l.leftKnee, l.rightKnee) <= 100 },
+            { name: 'Back Leg Extended', joint: 'knee', target: '> 135°', fn: (l, p) => Math.max(l.leftKnee, l.rightKnee) >= 130 }
+        ],
+        cue: 'Square hips gently over mat, fold front shin forward, lengthen back leg cleanly.'
+    },
+    'Camel Pose': {
+        targetHold: 10,
+        checks: [
+            { name: 'Thoracic Backbend', joint: 'spine', target: '> 18° Arch', fn: (l, p) => l.spineAngle >= 18 },
+            { name: 'Hips Pressed Forward', joint: 'hip', target: '> 135°', fn: (l, p) => l.leftHip >= 130 || l.rightHip >= 130 }
+        ],
+        cue: 'Kneel upright, lift sternum toward ceiling and reach hands gently toward heels.'
+    },
+    'Half Moon Pose': {
+        targetHold: 10,
+        checks: [
+            { name: 'Standing Leg Straight', joint: 'knee', target: '> 150°', fn: (l, p) => Math.max(l.leftKnee, l.rightKnee) >= 145 },
+            { name: 'Torso Lateral Stack', joint: 'spine', target: '25° - 75°', fn: (l, p) => l.spineAngle >= 22 },
+            { name: 'Extended Reach', joint: 'arm', target: '> 140°', fn: (l, p) => l.leftElbow >= 135 || l.rightElbow >= 135 }
+        ],
+        cue: 'Anchor bottom hand and standing leg, lift top leg parallel to floor and stack hips.'
+    },
+    'Seated Forward Fold': {
+        targetHold: 15,
+        checks: [
+            { name: 'Hinge Forward Fold', joint: 'spine', target: '> 30° Fold', fn: (l, p) => l.spineAngle >= 28 },
+            { name: 'Legs Extended', joint: 'knee', target: '> 140°', fn: (l, p) => l.leftKnee >= 135 && l.rightKnee >= 135 }
+        ],
+        cue: 'Inhale tall, hinge from the hip crease rather than rounding your lower back.'
+    },
+    'Revolved Triangle': {
+        targetHold: 10,
+        checks: [
+            { name: 'Wide Legs Straight', joint: 'knee', target: '> 140°', fn: (l, p) => l.leftKnee >= 135 && l.rightKnee >= 135 },
+            { name: 'Rotated Torso Fold', joint: 'spine', target: '> 28°', fn: (l, p) => l.spineAngle >= 26 }
+        ],
+        cue: 'Hinge over front leg cleanly, press opposite hand down and revolve ribcage upward.'
+    },
+    'Corpse Pose': {
+        targetHold: 20,
+        checks: [
+            { name: 'Body Symmetric Stillness', joint: 'symmetry', target: '>= 85%', fn: (l, p) => l.symmetry >= 80 },
+            { name: 'Limbs Neutral & Relaxed', joint: 'knee', target: '> 150°', fn: (l, p) => l.leftKnee >= 145 && l.rightKnee >= 145 }
+        ],
+        cue: 'Rest completely supine with arms open, shoulders relaxed, and slow diaphragmatic breathing.'
     }
 };
 
@@ -173,7 +231,14 @@ function getFallbackYogaPoses() {
         { name: "Triangle Pose", sanskrit: "Trikonasana", difficulty: "Intermediate", benefits: "Deep hamstring and groin stretch, opens chest and shoulders.", instructions: "Wide stance, reach forward over front leg, fold sideways touching shin or floor, top arm to sky." },
         { name: "Bridge Pose", sanskrit: "Setu Bandha Sarvangasana", difficulty: "Beginner", benefits: "Strengthens glutes, lower back, opens chest and hip flexors.", instructions: "Lie on back with knees bent, press into feet and elevate hips toward sky." },
         { name: "Boat Pose", sanskrit: "Navasana", difficulty: "Intermediate", benefits: "Intense core and hip flexor strengthening, enhances balance.", instructions: "Sit on mat, lean back slightly, lift legs to 45°, extend arms parallel to floor." },
-        { name: "Cobra Pose", sanskrit: "Bhujangasana", difficulty: "Beginner", benefits: "Strengthens spinal muscles, opens lungs and chest.", instructions: "Lie on stomach, place hands under shoulders, press up gently curving spine." }
+        { name: "Cobra Pose", sanskrit: "Bhujangasana", difficulty: "Beginner", benefits: "Strengthens spinal muscles, opens lungs and chest.", instructions: "Lie on stomach, place hands under shoulders, press up gently curving spine." },
+        { name: "Child's Pose", sanskrit: "Balasana", difficulty: "Beginner", benefits: "Gently stretches hips, thighs, and lower back while calming the nervous system.", instructions: "Kneel, sink hips onto heels, fold torso forward with forehead resting toward mat." },
+        { name: "Pigeon Pose", sanskrit: "Eka Pada Rajakapotasana", difficulty: "Intermediate", benefits: "Deep hip opener relieving psoas and gluteal tension.", instructions: "Slide one shin forward diagonally and extend opposite leg back, keeping hips level." },
+        { name: "Camel Pose", sanskrit: "Ustrasana", difficulty: "Intermediate", benefits: "Opens anterior chest, shoulders, and hip flexors while improving spinal mobility.", instructions: "Kneel tall with hips over knees, lift chest high and gently reach back toward heels." },
+        { name: "Half Moon Pose", sanskrit: "Ardha Chandrasana", difficulty: "Advanced", benefits: "Builds ankle proprioception, glute medius strength, and lateral balance.", instructions: "Step into standing leg, align bottom hand down, lift back leg parallel and stack hips." },
+        { name: "Seated Forward Fold", sanskrit: "Paschimottanasana", difficulty: "Beginner", benefits: "Lengthens hamstrings, calves, and posterior spinal chain.", instructions: "Sit tall with legs extended straight, hinge cleanly from the hips toward your feet." },
+        { name: "Revolved Triangle", sanskrit: "Parivrtta Trikonasana", difficulty: "Advanced", benefits: "Improves thoracic rotation, balance, and deep hamstring mobility.", instructions: "Square hips forward in wide stance, hinge over front leg and rotate torso toward sky." },
+        { name: "Corpse Pose", sanskrit: "Savasana", difficulty: "Beginner", benefits: "Integrates neuromuscular recovery and lowers sympathetic tone.", instructions: "Lie supine with feet relaxed open and palms facing upward; breathe smoothly." }
     ];
 }
 
@@ -219,6 +284,8 @@ function renderYogaGrid(poses) {
         const criteria = YOGA_CRITERIA[p.name];
         const targetHold = criteria?.targetHold || 10;
         const imgUrl = YOGA_POSE_ASSETS[p.name] || yogaFallbackVisuals[i % yogaFallbackVisuals.length];
+        const globalIdx = allYogaPoses.findIndex(item => item.name === p.name);
+        const targetIdx = globalIdx >= 0 ? globalIdx : i;
 
         return `
         <div class="module-card overflow-hidden flex flex-col justify-between hover:shadow-lg transition-all duration-300">
@@ -253,7 +320,7 @@ function renderYogaGrid(poses) {
                     <span class="font-mono text-xs text-blue-primary font-bold flex items-center gap-1">
                         <span>⏱</span> ${targetHold}s ${_t('yoga.hold', 'HOLD')}
                     </span>
-                    <button onclick="startYogaPractice(${i})" class="btn-editorial-primary text-xs py-2 px-4 flex items-center gap-1.5">
+                    <button onclick="startYogaPractice(${targetIdx})" class="btn-editorial-primary text-xs py-2 px-4 flex items-center gap-1.5">
                         <span>📷</span> ${_t('yoga.practicePose', 'PRACTICE POSE')}
                     </button>
                 </div>
@@ -304,42 +371,50 @@ window.startYogaPractice = function(poseIndex) {
     if (!area) return;
 
     area.innerHTML = `
-        <div class="mb-6 flex flex-wrap justify-between items-center gap-4 border-b border-gray-200 pb-4">
-            <div class="flex items-center gap-3">
-                <button onclick="exitYogaPractice()" class="btn-ghost-editorial text-xs flex items-center gap-1">
+        <div class="mb-6 flex flex-wrap justify-between items-center gap-4 border-b border-[var(--border-subtle)] pb-4">
+            <div class="flex items-center gap-3 flex-wrap">
+                <button type="button" onclick="exitYogaPractice()" class="btn-ghost-editorial text-xs flex items-center gap-1">
                     ← ${_t('yoga.asanaLibrary', 'BACK TO YOGA LIBRARY')}
                 </button>
-                <div class="h-4 w-px bg-gray-300"></div>
-                <h2 class="font-display text-xl font-bold text-primary flex items-center gap-2">
+                <div class="h-4 w-px bg-[var(--border-subtle)]"></div>
+                <h2 class="font-display text-xl font-bold text-primary flex items-center gap-2 flex-wrap">
                     <span>${currentYogaPose.name}</span>
-                    <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200 font-semibold">${_t('yoga.' + (currentYogaPose.difficulty || 'beginner').toLowerCase(), currentYogaPose.difficulty)}</span>
+                    <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[rgba(56,189,248,0.12)] text-[#38bdf8] border border-[rgba(56,189,248,0.3)] font-semibold">${_t('yoga.' + (currentYogaPose.difficulty || 'beginner').toLowerCase(), currentYogaPose.difficulty)}</span>
                 </h2>
             </div>
-            <div class="flex items-center gap-3">
-                <span class="font-mono text-xs text-secondary font-bold">${_t('yoga.holdDuration', 'TARGET HOLD')}:</span>
+            <div class="flex items-center gap-3 flex-wrap">
+                <label for="yoga-hold-select" class="font-mono text-xs text-secondary font-bold">${_t('yoga.holdDuration', 'TARGET HOLD')}:</label>
                 <select id="yoga-hold-select" onchange="setYogaTargetHold(this.value)" class="form-input-editorial text-xs py-1.5 px-3" style="width:auto">
                     <option value="5" ${yogaTargetHold === 5 ? 'selected' : ''}>5 ${_t('common.seconds', 'Seconds')}</option>
                     <option value="10" ${yogaTargetHold === 10 ? 'selected' : ''}>10 ${_t('common.seconds', 'Seconds')}</option>
                     <option value="15" ${yogaTargetHold === 15 ? 'selected' : ''}>15 ${_t('common.seconds', 'Seconds')}</option>
                     <option value="30" ${yogaTargetHold === 30 ? 'selected' : ''}>30 ${_t('common.seconds', 'Seconds')}</option>
                 </select>
-                <button onclick="switchYogaPose(${poseIndex - 1})" class="btn-secondary-editorial text-xs px-3 py-1.5" ${poseIndex <= 0 ? 'disabled style="opacity:0.4"' : ''}>← ${_t('common.prev', 'Prev')}</button>
-                <button onclick="switchYogaPose(${poseIndex + 1})" class="btn-secondary-editorial text-xs px-3 py-1.5" ${poseIndex >= allYogaPoses.length - 1 ? 'disabled style="opacity:0.4"' : ''}>${_t('common.next', 'Next')} →</button>
+                <button type="button" onclick="switchYogaPose(${poseIndex - 1})" class="btn-secondary-editorial text-xs px-3 py-1.5" ${poseIndex <= 0 ? 'disabled style="opacity:0.4"' : ''}>← ${_t('common.prev', 'Prev')}</button>
+                <button type="button" onclick="switchYogaPose(${poseIndex + 1})" class="btn-secondary-editorial text-xs px-3 py-1.5" ${poseIndex >= allYogaPoses.length - 1 ? 'disabled style="opacity:0.4"' : ''}>${_t('common.next', 'Next')} →</button>
             </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <!-- Camera Viewport (7 Cols) -->
-            <div class="lg:col-span-7 module-card p-0 rounded-2xl relative overflow-hidden flex flex-col justify-between min-w-0 w-full" style="min-height: 480px; height: 480px; background: #000000;">
-                <video id="yoga-video" class="camera-video-source" playsinline></video>
+            <div class="lg:col-span-7 module-card p-0 rounded-2xl relative overflow-hidden flex flex-col justify-between min-w-0 w-full" style="min-height: 400px; height: min(500px, 65vh); background: #000000;">
+                <video id="yoga-video" class="camera-video-source" playsinline muted></video>
                 <canvas id="yoga-canvas" class="camera-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;"></canvas>
 
                 <!-- Top Camera HUD -->
-                <div class="absolute top-4 left-4 right-4 z-20 flex justify-between items-center pointer-events-none">
+                <div class="absolute top-4 left-4 right-4 z-20 flex justify-between items-center gap-2 flex-wrap pointer-events-none">
                     <span class="hud-pill-mono">
                         YOGA AI // 60 FPS ${_t('pose.bodyTracking', 'STREAM')}
                     </span>
                     <div id="yoga-match-badge" class="risk-badge risk-safe">● ${_t('pose.alignment', 'CALIBRATING')}</div>
+                </div>
+
+                <!-- Yoga Camera Error Banner -->
+                <div id="yoga-camera-error" role="alert" class="hidden absolute inset-4 z-30 flex flex-col items-center justify-center text-center bg-black/90 border border-red-500/50 rounded-xl p-6 text-white">
+                    <div class="text-2xl mb-2" aria-hidden="true">📷</div>
+                    <div class="font-mono text-xs font-bold uppercase text-red-400 mb-1">Yoga Camera Unavailable</div>
+                    <p id="yoga-camera-error-msg" class="text-xs text-gray-300 max-w-sm mb-4">Unable to initialize webcam for yoga posture tracking.</p>
+                    <button type="button" onclick="toggleYogaCameraStream()" class="btn-editorial-primary text-xs py-2 px-4">Retry Camera</button>
                 </div>
 
                 <!-- Posture & Camera Angle Pop-up Alert Toast -->
@@ -408,12 +483,12 @@ window.startYogaPractice = function(poseIndex) {
                     </div>
 
                     <!-- Live Coaching Cue -->
-                    <div class="p-4 rounded-xl bg-[rgba(14,19,26,0.85)] border border-[var(--border-subtle)] text-left">
+                    <div class="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-left">
                         <div class="flex items-center gap-2 mb-1">
                             <span class="w-2 h-2 rounded-full bg-[var(--vermilion)] animate-pulse"></span>
                             <span class="font-mono text-[10px] font-bold text-[var(--vermilion)] uppercase tracking-wider">${_t('yoga.poseGuide', 'AI Asana Coach')}</span>
                         </div>
-                        <p id="yoga-coach-feedback" class="text-xs text-[var(--bone)] leading-relaxed">${criteria.cue}</p>
+                        <p id="yoga-coach-feedback" role="status" aria-live="polite" class="text-xs text-[var(--bone)] leading-relaxed">${criteria.cue}</p>
                     </div>
                 </div>
 
@@ -423,9 +498,9 @@ window.startYogaPractice = function(poseIndex) {
                         <p class="font-mono text-xs font-bold uppercase tracking-wider text-[var(--bone-dim)] mb-4">${_t('yoga.alignmentTips', 'Pose Alignment Checkpoints')}</p>
                         <div class="space-y-3" id="yoga-checkpoints-list">
                             ${criteria.checks.map((chk, idx) => `
-                                <div class="p-3 rounded-xl bg-[rgba(14,19,26,0.85)] border border-[var(--border-subtle)] flex items-center justify-between" id="yoga-chk-${idx}">
+                                <div class="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center justify-between" id="yoga-chk-${idx}">
                                     <div class="flex items-center gap-3">
-                                        <span class="w-5 h-5 rounded-full flex items-center justify-center text-xs bg-[rgba(255,255,255,0.08)] text-[var(--bone-dim)] font-mono" id="yoga-chk-icon-${idx}">○</span>
+                                        <span class="w-5 h-5 rounded-full flex items-center justify-center text-xs bg-[rgba(128,128,128,0.14)] text-[var(--bone-dim)] font-mono" id="yoga-chk-icon-${idx}">○</span>
                                         <div>
                                             <div class="text-xs font-semibold text-[var(--bone)]">${chk.name}</div>
                                             <div class="font-mono text-[10px] text-[var(--bone-dim)]">${_t('gym.target', 'Target')}: ${chk.target}</div>
@@ -438,8 +513,8 @@ window.startYogaPractice = function(poseIndex) {
                     </div>
 
                     <div class="mt-6 pt-4 border-t border-[var(--border-subtle)] flex justify-between items-center">
-                        <button onclick="resetYogaCounter()" class="btn-ghost-editorial text-xs">${_t('common.reset', 'Reset Reps')}</button>
-                        <button onclick="switchYogaPose(${poseIndex + 1})" class="btn-editorial-primary text-xs px-4">${_t('common.next', 'Next Asana')} →</button>
+                        <button type="button" onclick="resetYogaCounter()" class="btn-ghost-editorial text-xs">${_t('common.reset', 'Reset Reps')}</button>
+                        <button type="button" onclick="switchYogaPose(${poseIndex + 1})" class="btn-editorial-primary text-xs px-4">${_t('common.next', 'Next Asana')} →</button>
                     </div>
                 </div>
             </div>
@@ -488,7 +563,7 @@ window.exitYogaPractice = function() {
 window.switchYogaCameraFacing = async function() {
     yogaFacingMode = (yogaFacingMode === 'user') ? 'environment' : 'user';
     const flipBtn = document.getElementById('yoga-flip-cam-btn');
-    if (flipBtn) flipBtn.textContent = yogaFacingMode === 'user' ? '🔄 FLIP' : '🔄 FLIP';
+    if (flipBtn) flipBtn.textContent = yogaFacingMode === 'user' ? '🔄 Front Cam' : '🔄 Rear Cam';
     if (yogaPoseEngine && yogaCameraStream) {
         await startYogaVideoStream();
     }
@@ -677,7 +752,21 @@ async function initYogaCamera() {
         scheduleNextYogaInference();
 
     } catch (e) {
+        isRunningYogaInference = false;
         if (loading) loading.style.display = 'none';
+        if (yogaPoseEngine) { try { yogaPoseEngine.close(); } catch (_) {} yogaPoseEngine = null; }
+        const btn = document.getElementById('yoga-camera-toggle-btn');
+        if (btn) btn.textContent = 'Start Camera';
+        const reason = e?.name === 'NotAllowedError'
+            ? 'Camera permission denied. Allow camera access in browser settings and retry.'
+            : (e?.message || 'Unable to access camera for yoga pose tracking.');
+        const errPanel = document.getElementById('yoga-camera-error');
+        const errMsgEl = document.getElementById('yoga-camera-error-msg');
+        if (errMsgEl) errMsgEl.textContent = reason;
+        if (errPanel) errPanel.classList.remove('hidden');
+        const coach = document.getElementById('yoga-coach-feedback');
+        if (coach) coach.textContent = reason;
+        window.showError?.(reason);
         console.error('Yoga camera error:', e);
     }
 }
@@ -740,7 +829,7 @@ function evaluateYogaPoseMatch(landmarks) {
                 yogaHoldSeconds++;
                 const holdProgress = Math.min(100, Math.round((yogaHoldSeconds / yogaTargetHold) * 100));
                 const ring = document.getElementById('yoga-hold-ring');
-                const timeLbl = document.getElementById('yoga-hold-time');
+                const timeLbl = document.getElementById('yoga-hold-seconds') || document.getElementById('yoga-hold-time');
 
                 if (ring) ring.setAttribute('stroke-dasharray', `${holdProgress}, 100`);
                 if (timeLbl) timeLbl.textContent = `${yogaHoldSeconds}s`;
@@ -753,7 +842,7 @@ function evaluateYogaPoseMatch(landmarks) {
 
                     // Sync to Firebase Cloud Account
                     if (window.luminixFirebase && typeof window.luminixFirebase.recordYogaHold === 'function') {
-                        window.luminixFirebase.recordYogaHold(allYogaPoses[currentYogaPoseIndex]?.name || 'Yoga Asana', yogaTargetHold);
+                        window.luminixFirebase.recordYogaHold(currentYogaPose?.name || 'Yoga Asana', yogaTargetHold);
                     }
 
                     yogaHoldSeconds = 0;

@@ -36,6 +36,7 @@ try:
     from database.db import (
         get_health_sample_history,
         get_latest_health_samples,
+        get_user_by_id,
         save_health_samples,
     )
 except ImportError:
@@ -47,6 +48,7 @@ except ImportError:
     from backend.database.db import (
         get_health_sample_history,
         get_latest_health_samples,
+        get_user_by_id,
         save_health_samples,
     )
 
@@ -228,17 +230,28 @@ live_manager = LiveConnectionManager()
 
 # ── REST API Endpoints ──────────────────────────────────────────────────────
 
+def _devices_for_user(uid: str) -> List[Dict[str, Any]]:
+    target = str(uid or "default")
+    return [d for d in _registered_devices.values() if str(d.get("user_id") or "default") == target]
+
+
 @router.post("/connect")
-def connect_health_source(payload: HealthConnectRequest) -> Dict[str, Any]:
+def connect_health_source(
+    payload: HealthConnectRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
     """Connects and registers a mobile health bridge or direct device."""
+    effective_user_id = _resolve_authorized_user_id(payload.user_id, current_user)
     dev_name = payload.device_name or "Luminix Mobile Bridge"
     dev_id = payload.device_id or dev_name.lower().replace(" ", "_")
-    _registered_devices[dev_id] = {
+    reg_key = f"{effective_user_id}:{dev_id}"
+    _registered_devices[reg_key] = {
         "id": dev_id,
         "name": dev_name,
         "device_type": payload.device_type,
         "source": payload.source,
         "platform": payload.platform or ("iOS" if payload.source == "healthkit" else "Android"),
+        "user_id": effective_user_id,
         "connected_at": datetime.now(timezone.utc).isoformat(),
         "status": "connected",
     }
@@ -254,17 +267,24 @@ def connect_health_source(payload: HealthConnectRequest) -> Dict[str, Any]:
 
 
 @router.post("/disconnect")
-def disconnect_health_source(device_id: Optional[str] = None) -> Dict[str, Any]:
-    """Disconnects an active registered health device or clears all active links."""
-    global _registered_devices
-    if device_id and device_id in _registered_devices:
-        del _registered_devices[device_id]
-    else:
-        _registered_devices.clear()
+def disconnect_health_source(
+    device_id: Optional[str] = None,
+    user_id: str = Query("default"),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Disconnects an active registered health device or clears active links for the authorized user."""
+    effective_user_id = _resolve_authorized_user_id(user_id, current_user)
+    for k in list(_registered_devices.keys()):
+        item = _registered_devices.get(k, {})
+        if str(item.get("user_id") or "default") != effective_user_id:
+            continue
+        if not device_id or k in (device_id, f"{effective_user_id}:{device_id}") or item.get("id") == device_id:
+            del _registered_devices[k]
+    user_devices = _devices_for_user(effective_user_id)
     return {
         "status": "disconnected",
         "message": "Real device successfully unlinked. Zero active telemetry.",
-        "connected_devices": list(_registered_devices.values()),
+        "connected_devices": user_devices,
     }
 
 
@@ -309,8 +329,7 @@ def sync_health_records(
     if payload.samples:
         for s in payload.samples:
             d = s.model_dump()
-            if not d.get("userId"):
-                d["userId"] = user_id
+            d["userId"] = user_id
             if not d.get("timestamp"):
                 d["timestamp"] = datetime.now(timezone.utc).isoformat()
             sample_dicts.append(d)
@@ -492,10 +511,11 @@ def get_latest_health_metrics(
             "source": "None",
         }
 
+    user_devices = _devices_for_user(effective_user_id)
     return {
         "user_id": effective_user_id,
-        "is_device_connected": len(_registered_devices) > 0,
-        "connected_devices": list(_registered_devices.values()),
+        "is_device_connected": len(user_devices) > 0,
+        "connected_devices": user_devices,
         "metrics": latest,
         "risk_evaluation": risk_evaluation,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
@@ -569,9 +589,14 @@ def get_health_summary(
 
 
 @router.get("/devices")
-def get_connected_devices() -> Dict[str, Any]:
-    """Returns the list of registered devices and sources."""
-    return {"devices": list(_registered_devices.values()), "count": len(_registered_devices)}
+def get_connected_devices(
+    user_id: str = Query("default"),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> Dict[str, Any]:
+    """Returns the list of registered devices and sources for the authorized user."""
+    effective_user_id = _resolve_authorized_user_id(user_id, current_user)
+    user_devices = _devices_for_user(effective_user_id)
+    return {"devices": user_devices, "count": len(user_devices)}
 
 
 @router.get("/sources")
@@ -595,8 +620,8 @@ def start_live_monitoring(
 ) -> Dict[str, Any]:
     """Initializes a live telemetry monitoring session."""
     user_id = _resolve_authorized_user_id(payload.userId, current_user)
-    # STRICT REAL DEVICE REQUIREMENT: Cannot start live session if no real device is connected
-    if len(_registered_devices) == 0:
+    # STRICT REAL DEVICE REQUIREMENT: Cannot start live session if no real device is connected for this user
+    if len(_devices_for_user(user_id)) == 0:
         raise HTTPException(
             status_code=400,
             detail="No health device currently connected. Pair an authentic wearable or mobile bridge first."
@@ -763,8 +788,24 @@ async def health_live_websocket(
     raw_token = token or websocket.cookies.get("access_token")
     if raw_token:
         payload = decode_access_token(raw_token)
-        if payload and "sub" in payload:
-            auth_user_id = str(payload["sub"])
+        if not payload or "sub" not in payload:
+            await websocket.close(code=4401, reason="Invalid or expired session token.")
+            return
+        try:
+            uid_int = int(payload["sub"])
+        except (TypeError, ValueError):
+            await websocket.close(code=4401, reason="Invalid session subject.")
+            return
+        user_record = get_user_by_id(uid_int)
+        if not user_record:
+            await websocket.close(code=4401, reason="User account not found.")
+            return
+        if "token_version" in payload:
+            current_version = getattr(user_record, "token_version", 1) or 1
+            if int(payload["token_version"]) != int(current_version):
+                await websocket.close(code=4401, reason="Session has been revoked.")
+                return
+        auth_user_id = str(user_record.id)
 
     await live_manager.connect(websocket, auth_user_id)
     try:

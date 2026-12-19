@@ -590,7 +590,14 @@
 
         // Update Falling Leaves
         if (WORLD.leaves) {
-            const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3();
+            const scratch = updateAtmosphere._leafScratch || (updateAtmosphere._leafScratch = {
+                M: new THREE.Matrix4(),
+                Q: new THREE.Quaternion(),
+                E: new THREE.Euler(),
+                S: new THREE.Vector3(),
+                P: new THREE.Vector3()
+            });
+            const { M, Q, E, S, P } = scratch;
             const L = WORLD.leaves.list;
             for (let i = 0; i < L.length; i++) {
                 const l = L[i];
@@ -605,7 +612,8 @@
                 E.set(l.rotX, l.rotY, Math.sin(clock + i) * 0.4);
                 Q.setFromEuler(E);
                 S.setScalar(l.scale);
-                M.compose(new THREE.Vector3(l.x + Math.sin(clock + i) * 0.4, l.y, l.z), Q, S);
+                P.set(l.x + Math.sin(clock + i) * 0.4, l.y, Math.min(l.z, 7.5));
+                M.compose(P, Q, S);
                 WORLD.leaves.mesh.setMatrixAt(i, M);
             }
             WORLD.leaves.mesh.instanceMatrix.needsUpdate = true;
@@ -665,12 +673,19 @@
         RIG.tmy = (e.clientY / window.innerHeight) * 2 - 1;
     }
 
+    let kageRafId = null;
+    const prefersReducedMotion = () =>
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     function renderLoop(t) {
-        requestAnimationFrame(renderLoop);
+        if (isPaused || document.hidden || prefersReducedMotion()) {
+            kageRafId = null;
+            return;
+        }
+        kageRafId = requestAnimationFrame(renderLoop);
         const dt = Math.min((t - lastT) * 0.001, 0.1);
         lastT = t;
-
-        if (isPaused) return;
 
         updateAtmosphere(dt);
         updateCamera(dt);
@@ -678,6 +693,16 @@
         if (renderer && scene && camera) {
             renderer.render(scene, camera);
         }
+    }
+
+    function scheduleLoop() {
+        if (kageRafId !== null || isPaused || document.hidden) return;
+        if (prefersReducedMotion()) {
+            if (renderer && scene && camera) renderer.render(scene, camera);
+            return;
+        }
+        lastT = performance.now();
+        kageRafId = requestAnimationFrame(renderLoop);
     }
 
     /* ── Public API ── */
@@ -706,6 +731,30 @@
                 scene.fog = new THREE.FogExp2(0x050a0e, 0.0168);
                 scene.background = new THREE.Color(0x05070a);
 
+                const applySceneTheme = () => {
+                    if (!scene || !renderer) return;
+                    const isLight = Boolean(document.body && document.body.classList.contains('light-theme'));
+                    const bgHex = isLight ? 0xeef2f6 : 0x05070a;
+                    const fogHex = isLight ? 0xe2e8f0 : 0x050a0e;
+                    renderer.setClearColor(bgHex, 1);
+                    scene.background = new THREE.Color(bgHex);
+                    scene.fog = new THREE.FogExp2(fogHex, isLight ? 0.0125 : 0.0168);
+                };
+                applySceneTheme();
+                if (!window.__kageThemeBound) {
+                    window.__kageThemeBound = true;
+                    window.addEventListener('luminix_theme_changed', applySceneTheme);
+                }
+                if (canvasEl && !canvasEl.__kageCtxBound) {
+                    canvasEl.__kageCtxBound = true;
+                    canvasEl.addEventListener('webglcontextlost', (e) => {
+                        e.preventDefault();
+                        if (typeof window !== 'undefined' && window.console) {
+                            console.warn('[KageScene] WebGL context lost; pausing canvas rendering.');
+                        }
+                    }, { passive: false });
+                }
+
                 camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.3, 250);
                 camera.position.set(CAM_WAYPOINTS[0].x, CAM_WAYPOINTS[0].y, CAM_WAYPOINTS[0].z);
                 scene.add(camera);
@@ -714,9 +763,21 @@
 
                 window.addEventListener('resize', onResize);
                 window.addEventListener('mousemove', onMouseMove, { passive: true });
+                document.addEventListener('visibilitychange', () => {
+                    if (document.hidden) {
+                        if (kageRafId !== null) {
+                            cancelAnimationFrame(kageRafId);
+                            kageRafId = null;
+                        }
+                    } else if (!isPaused) {
+                        scheduleLoop();
+                    }
+                });
 
-                lastT = performance.now();
-                requestAnimationFrame(renderLoop);
+                updateAtmosphere(0);
+                updateCamera(0);
+                if (renderer && scene && camera) renderer.render(scene, camera);
+                scheduleLoop();
                 console.log('[Kage] WebGL Temple World initialized successfully');
             } catch (err) {
                 console.warn('[Kage] WebGL init failed, falling back to CSS theme:', err);
@@ -726,11 +787,15 @@
 
         pause: function() {
             isPaused = true;
+            if (kageRafId !== null) {
+                cancelAnimationFrame(kageRafId);
+                kageRafId = null;
+            }
         },
 
         resume: function() {
             isPaused = false;
-            lastT = performance.now();
+            scheduleLoop();
         },
 
         dim: function() {

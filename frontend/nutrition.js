@@ -4,7 +4,7 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 // ── Localization Helper ───────────────────────────────────────────
-const _t = (key, fallback) => (typeof window.t === 'function' ? window.t(key) : null) || fallback;
+const _t = (key, fallback) => (typeof window.t === 'function' ? window.t(key, fallback) : null) || fallback;
 
 /**
  * Security: HTML-escape helper — prevents XSS when inserting server-supplied
@@ -241,9 +241,29 @@ function computeClientMetrics(p = healthProfile) {
 // ══════════════════════════════════════════════════════════════════
 //  VIEW 1: BMI & METABOLIC HEALTH CALCULATOR
 // ══════════════════════════════════════════════════════════════════
+window.stopNutrition = function() {
+    if (window._activeRecipeTimerInterval) {
+        clearInterval(window._activeRecipeTimerInterval);
+        window._activeRecipeTimerInterval = null;
+    }
+    window.stopMealPhotoWebcam?.();
+    const foodModal = document.getElementById('add-food-modal');
+    if (foodModal && !foodModal.classList.contains('hidden')) {
+        window.closeAddFoodModal?.();
+    }
+};
+
 window.renderBMIView = function(container) {
     loadNutritionState();
     const metrics = computeClientMetrics();
+
+    // Ensure a preserved sub-root so breadcrumbs in parent container are never wiped on re-render
+    let mount = container.id === 'bmi-view-root' ? container : container.querySelector('#bmi-view-root');
+    if (!mount) {
+        mount = document.createElement('div');
+        mount.id = 'bmi-view-root';
+        container.appendChild(mount);
+    }
 
     // Height/Weight unit display helpers
     const isImperial = healthProfile.units === 'imperial';
@@ -252,44 +272,12 @@ window.renderBMIView = function(container) {
     const dispFeet = Math.floor(totalInches / 12);
     const dispInches = totalInches % 12;
 
-    container.innerHTML = `
-        <style>
-            .metric-control-box input,
-            .metric-control-box select {
-                background: #0c1017 !important;
-                background-color: #0c1017 !important;
-                border: 1px solid rgba(223, 231, 224, 0.22) !important;
-                color: #ffffff !important;
-                border-radius: 8px !important;
-                font-family: var(--font-body, system-ui, sans-serif) !important;
-                font-size: 0.95rem !important;
-                font-weight: 600 !important;
-                outline: none !important;
-                transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
-            }
-            .metric-control-box input:focus,
-            .metric-control-box select:focus {
-                border-color: #e0231c !important;
-                box-shadow: 0 0 14px rgba(224, 35, 28, 0.45) !important;
-                background: #121820 !important;
-                background-color: #121820 !important;
-                color: #ffffff !important;
-            }
-            .metric-control-box select option {
-                background: #0c1017 !important;
-                background-color: #0c1017 !important;
-                color: #dfe7e0 !important;
-            }
-            .metric-control-box label {
-                color: #aab4ad !important;
-            }
-        </style>
-
+    mount.innerHTML = `
         <!-- Hero Header -->
-        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/metabolic-matrix-hero.svg') center/cover; background-blend-mode: multiply; background-position: center center;">
+        <div class="mb-4 relative overflow-hidden p-5 sm:p-6 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/metabolic-matrix-hero.svg') center/cover; background-blend-mode: multiply; background-position: center center;">
             <div class="relative z-10">
                 <div class="hero-category-tag mb-2"><span class="w-2 h-2 rounded-full bg-[var(--vermilion)] inline-block shadow-[0_0_8px_var(--vermilion)] mr-1.5"></span> ${_t('nutrition.moduleTag', 'MODULE // METABOLIC INTELLIGENCE')}</div>
-                <h2 class="module-title-large">${_t('nutrition.bmi', 'BMI')} & <span class="text-vermilion font-display font-extrabold">${_t('nutrition.calculate', 'CALCULATOR.')}</span></h2>
+                <h2 class="module-title-large">${_t('nutrition.bmi', 'BMI')} &amp; <span class="text-vermilion font-display font-extrabold">${_t('nutrition.calculate', 'CALCULATOR.')}</span></h2>
                 <p style="color:var(--bone-dim);font-size:0.85rem; max-width: 500px;">${_t('nutrition.bmiPageDesc', 'Compute Body Mass Index, BMR (Mifflin & Harris-Benedict), TDEE, and optimal macro distribution with precision.')}</p>
             </div>
         </div>
@@ -297,26 +285,26 @@ window.renderBMIView = function(container) {
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
             <!-- Left: Interactive Form Controls (5 cols) -->
             <div class="lg:col-span-5 glass-card p-6 rounded-xl space-y-5 metric-control-box">
-                <div class="flex items-center justify-between border-b border-white/10 pb-4">
-                    <h3 class="font-display font-extrabold text-[var(--vermilion)] tracking-wider text-base flex items-center gap-2" style="text-shadow: 0 0 16px rgba(224, 35, 28, 0.45);">
+                <div class="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4 flex-wrap gap-2">
+                    <h3 class="font-display font-extrabold text-[var(--vermilion)] tracking-wider text-base flex items-center gap-2">
                         <span class="w-2 h-2 rounded-full bg-[var(--vermilion)] inline-block shadow-[0_0_8px_var(--vermilion)]"></span>
                         ${_t('nutrition.metricControls', 'METRIC CONTROLS')}
                     </h3>
-                    <div class="flex items-center bg-black/40 p-1 rounded-lg border border-white/10">
-                        <button onclick="setUnits('metric')" class="px-3 py-1 text-xs rounded font-bold transition-all ${!isImperial ? 'bg-[var(--vermilion)] text-white shadow-[0_0_10px_rgba(224,35,28,0.4)]' : 'text-[var(--bone-dim)] hover:text-white'}">${_t('nutrition.metricUnit', 'Metric (kg/cm)')}</button>
-                        <button onclick="setUnits('imperial')" class="px-3 py-1 text-xs rounded font-bold transition-all ${isImperial ? 'bg-[var(--vermilion)] text-white shadow-[0_0_10px_rgba(224,35,28,0.4)]' : 'text-[var(--bone-dim)] hover:text-white'}">${_t('nutrition.imperialUnit', 'Imperial (lbs/ft)')}</button>
+                    <div class="flex items-center bg-[var(--bg-elevated)] p-1 rounded-lg border border-[var(--border-subtle)]">
+                        <button type="button" onclick="setUnits('metric')" aria-pressed="${!isImperial}" class="px-3 py-1 text-xs rounded font-bold transition-all ${!isImperial ? 'bg-[var(--vermilion)] text-white shadow-[0_0_10px_rgba(224,35,28,0.4)]' : 'text-[var(--bone-dim)] hover:text-[var(--bone)]'}">${_t('nutrition.metricUnit', 'Metric (kg/cm)')}</button>
+                        <button type="button" onclick="setUnits('imperial')" aria-pressed="${isImperial}" class="px-3 py-1 text-xs rounded font-bold transition-all ${isImperial ? 'bg-[var(--vermilion)] text-white shadow-[0_0_10px_rgba(224,35,28,0.4)]' : 'text-[var(--bone-dim)] hover:text-[var(--bone)]'}">${_t('nutrition.imperialUnit', 'Imperial (lbs/ft)')}</button>
                     </div>
                 </div>
 
                 <!-- Age & Gender -->
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.age', 'Age (Years)')}</label>
-                        <input type="number" id="inp-age" min="10" max="100" value="${healthProfile.age}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" oninput="onBMIParamChange()">
+                        <label for="inp-age" class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.age', 'Age (Years)')}</label>
+                        <input type="number" id="inp-age" min="10" max="100" value="${healthProfile.age}" class="form-input-editorial w-full" oninput="onBMIParamChange()">
                     </div>
                     <div>
-                        <label class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.gender', 'Biological Sex')}</label>
-                        <select id="inp-gender" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" onchange="onBMIParamChange()">
+                        <label for="inp-gender" class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.gender', 'Biological Sex')}</label>
+                        <select id="inp-gender" class="form-input-editorial w-full" onchange="onBMIParamChange()">
                             <option value="male" ${healthProfile.gender === 'male' ? 'selected' : ''}>${_t('nutrition.male', 'Male')}</option>
                             <option value="female" ${healthProfile.gender === 'female' ? 'selected' : ''}>${_t('nutrition.female', 'Female')}</option>
                             <option value="other" ${healthProfile.gender === 'other' ? 'selected' : ''}>${_t('nutrition.nonBinary', 'Other')}</option>
@@ -328,23 +316,23 @@ window.renderBMIView = function(container) {
                 ${!isImperial ? `
                     <div>
                         <div class="flex justify-between text-xs mb-1">
-                            <span class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.height', 'Height')} (cm)</span>
+                            <label for="inp-height-cm" class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.height', 'Height')} (cm)</label>
                             <span class="text-[var(--vermilion)] font-bold font-mono" id="val-height-cm">${healthProfile.height_cm} cm</span>
                         </div>
-                        <input type="range" id="range-height-cm" min="120" max="230" value="${healthProfile.height_cm}" class="w-full accent-[var(--vermilion)]" oninput="syncHeightMetric(this.value)">
-                        <input type="number" id="inp-height-cm" min="120" max="230" value="${healthProfile.height_cm}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full mt-2" oninput="syncHeightMetric(this.value)">
+                        <input type="range" id="range-height-cm" aria-label="Height in centimeters slider" min="120" max="230" value="${healthProfile.height_cm}" class="w-full accent-[var(--vermilion)]" oninput="syncHeightMetric(this.value)">
+                        <input type="number" id="inp-height-cm" min="120" max="230" value="${healthProfile.height_cm}" class="form-input-editorial w-full mt-2" oninput="syncHeightMetric(this.value)">
                     </div>
                 ` : `
                     <div>
                         <span class="text-[var(--bone-dim)] font-semibold uppercase text-xs block mb-1 tracking-wider">${_t('nutrition.height', 'Height')} (${_t('nutrition.feetAndInches', 'Feet & Inches')})</span>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
-                                <label class="text-xs text-[var(--bone-dim)]">${_t('nutrition.feet', 'Feet')}</label>
-                                <input type="number" id="inp-height-ft" min="3" max="8" value="${dispFeet}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" oninput="syncHeightImperial()">
+                                <label for="inp-height-ft" class="text-xs text-[var(--bone-dim)] block mb-1">${_t('nutrition.feet', 'Feet')}</label>
+                                <input type="number" id="inp-height-ft" min="3" max="8" value="${dispFeet}" class="form-input-editorial w-full" oninput="syncHeightImperial()">
                             </div>
                             <div>
-                                <label class="text-xs text-[var(--bone-dim)]">${_t('nutrition.inches', 'Inches')}</label>
-                                <input type="number" id="inp-height-in" min="0" max="11" value="${dispInches}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" oninput="syncHeightImperial()">
+                                <label for="inp-height-in" class="text-xs text-[var(--bone-dim)] block mb-1">${_t('nutrition.inches', 'Inches')}</label>
+                                <input type="number" id="inp-height-in" min="0" max="11" value="${dispInches}" class="form-input-editorial w-full" oninput="syncHeightImperial()">
                             </div>
                         </div>
                     </div>
@@ -354,27 +342,27 @@ window.renderBMIView = function(container) {
                 ${!isImperial ? `
                     <div>
                         <div class="flex justify-between text-xs mb-1">
-                            <span class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.weight', 'Weight')} (kg)</span>
+                            <label for="inp-weight-kg" class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.weight', 'Weight')} (kg)</label>
                             <span class="text-[var(--ember)] font-bold font-mono" id="val-weight-kg">${healthProfile.weight_kg} kg</span>
                         </div>
-                        <input type="range" id="range-weight-kg" min="30" max="200" step="0.5" value="${healthProfile.weight_kg}" class="w-full accent-[var(--ember)]" oninput="syncWeightMetric(this.value)">
-                        <input type="number" id="inp-weight-kg" min="30" max="200" step="0.1" value="${healthProfile.weight_kg}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full mt-2" oninput="syncWeightMetric(this.value)">
+                        <input type="range" id="range-weight-kg" aria-label="Weight in kilograms slider" min="30" max="200" step="0.5" value="${healthProfile.weight_kg}" class="w-full accent-[var(--ember)]" oninput="syncWeightMetric(this.value)">
+                        <input type="number" id="inp-weight-kg" min="30" max="200" step="0.1" value="${healthProfile.weight_kg}" class="form-input-editorial w-full mt-2" oninput="syncWeightMetric(this.value)">
                     </div>
                 ` : `
                     <div>
                         <div class="flex justify-between text-xs mb-1">
-                            <span class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.weight', 'Weight')} (lbs)</span>
+                            <label for="inp-weight-lbs" class="text-[var(--bone-dim)] font-semibold uppercase tracking-wider">${_t('nutrition.weight', 'Weight')} (lbs)</label>
                             <span class="text-[var(--ember)] font-bold font-mono" id="val-weight-lbs">${dispWeight} lbs</span>
                         </div>
-                        <input type="range" id="range-weight-lbs" min="65" max="450" step="1" value="${dispWeight}" class="w-full accent-[var(--ember)]" oninput="syncWeightImperial(this.value)">
-                        <input type="number" id="inp-weight-lbs" min="65" max="450" step="1" value="${dispWeight}" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full mt-2" oninput="syncWeightImperial(this.value)">
+                        <input type="range" id="range-weight-lbs" aria-label="Weight in pounds slider" min="65" max="450" step="1" value="${dispWeight}" class="w-full accent-[var(--ember)]" oninput="syncWeightImperial(this.value)">
+                        <input type="number" id="inp-weight-lbs" min="65" max="450" step="1" value="${dispWeight}" class="form-input-editorial w-full mt-2" oninput="syncWeightImperial(this.value)">
                     </div>
                 `}
 
                 <!-- Activity Level -->
                 <div>
-                    <label class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.activityLevel', 'Daily Activity Factor')}</label>
-                    <select id="inp-activity" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" onchange="onBMIParamChange()">
+                    <label for="inp-activity" class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.activityLevel', 'Daily Activity Factor')}</label>
+                    <select id="inp-activity" class="form-input-editorial w-full" onchange="onBMIParamChange()">
                         <option value="sedentary" ${healthProfile.activity_level === 'sedentary' ? 'selected' : ''}>${_t('nutrition.sedentary', 'Sedentary (Little or no exercise, desk job)')}</option>
                         <option value="light" ${healthProfile.activity_level === 'light' ? 'selected' : ''}>${_t('nutrition.lightlyActive', 'Lightly Active (Exercise 1-3 days/week)')}</option>
                         <option value="moderate" ${healthProfile.activity_level === 'moderate' ? 'selected' : ''}>${_t('nutrition.moderatelyActive', 'Moderately Active (Exercise 3-5 days/week)')}</option>
@@ -386,16 +374,16 @@ window.renderBMIView = function(container) {
                 <!-- Fitness Goal -->
                 <div class="grid grid-cols-2 gap-4">
                     <div>
-                        <label class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.goal', 'Target Goal')}</label>
-                        <select id="inp-goal" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" onchange="onBMIParamChange()">
+                        <label for="inp-goal" class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.goal', 'Target Goal')}</label>
+                        <select id="inp-goal" class="form-input-editorial w-full" onchange="onBMIParamChange()">
                             <option value="fat_loss" ${healthProfile.fitness_goal === 'fat_loss' ? 'selected' : ''}>${_t('nutrition.loseFat', 'Fat Loss (-18% Deficit)')}</option>
                             <option value="maintenance" ${healthProfile.fitness_goal === 'maintenance' ? 'selected' : ''}>${_t('nutrition.maintain', 'Maintenance (Recomp)')}</option>
                             <option value="muscle_gain" ${healthProfile.fitness_goal === 'muscle_gain' ? 'selected' : ''}>${_t('nutrition.buildMuscle', 'Muscle Gain (+12% Surplus)')}</option>
                         </select>
                     </div>
                     <div>
-                        <label class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.dietType', 'Diet Type')}</label>
-                        <select id="inp-diet" style="background:#0c1017 !important; color:#ffffff !important; border:1px solid rgba(223,231,224,0.22) !important; padding:0.65rem 0.85rem !important; border-radius:8px !important; font-weight:600 !important;" class="w-full" onchange="onBMIParamChange()">
+                        <label for="inp-diet" class="text-xs text-[var(--bone-dim)] block mb-1 font-semibold uppercase tracking-wider">${_t('nutrition.dietType', 'Diet Type')}</label>
+                        <select id="inp-diet" class="form-input-editorial w-full" onchange="onBMIParamChange()">
                             <option value="omnivore" ${healthProfile.diet_preference === 'omnivore' ? 'selected' : ''}>${_t('nutrition.omnivore', 'Omnivore / Standard')}</option>
                             <option value="vegetarian" ${healthProfile.diet_preference === 'vegetarian' ? 'selected' : ''}>${_t('nutrition.vegetarian', 'Vegetarian')}</option>
                             <option value="vegan" ${healthProfile.diet_preference === 'vegan' ? 'selected' : ''}>${_t('nutrition.vegan', 'Vegan (Plant-Based)')}</option>
@@ -405,11 +393,11 @@ window.renderBMIView = function(container) {
                 </div>
 
                 <!-- Action Buttons -->
-                <div class="pt-2 flex gap-3">
-                    <button onclick="saveBMILog()" class="btn-editorial-primary w-full py-3 text-xs tracking-wider uppercase font-mono">
+                <div class="pt-2 flex flex-wrap gap-3">
+                    <button type="button" onclick="saveBMILog()" class="btn-editorial-primary flex-1 py-3 text-xs tracking-wider uppercase font-mono">
                         ${_t('nutrition.saveProfile', 'Save to Health Profile')} →
                     </button>
-                    <button onclick="applyTargetsToTracker()" class="btn-secondary py-3 text-xs tracking-wider uppercase text-yellow">
+                    <button type="button" onclick="applyTargetsToTracker()" class="btn-editorial-secondary py-3 px-4 text-xs tracking-wider uppercase">
                         ${_t('nutrition.syncTracker', 'Sync To Food Tracker')} →
                     </button>
                 </div>
@@ -448,7 +436,7 @@ window.renderBMIView = function(container) {
                         <div class="relative w-full h-7">
                             <div id="bmi-gauge-needle" class="absolute top-0 transform -translate-x-1/2 flex flex-col items-center transition-all duration-300" style="left: ${getBMIPointerPercent(metrics.bmi)}%;">
                                 <div id="gauge-pin-arrow" class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[8px]" style="border-bottom-color: ${metrics.catColor};"></div>
-                                <span class="text-[11px] font-mono font-bold text-white bg-[#0b0f14] px-2 py-0.5 rounded border shadow-md" id="gauge-pin-val" style="border-color: ${metrics.catColor}; box-shadow: 0 0 10px ${metrics.catColor}40;">${metrics.bmi}</span>
+                                <span class="text-[11px] font-mono font-bold text-[var(--text-primary)] bg-[var(--bg-elevated)] px-2 py-0.5 rounded border shadow-md" id="gauge-pin-val" style="border-color: ${metrics.catColor}; box-shadow: 0 0 10px ${metrics.catColor}40;">${metrics.bmi}</span>
                             </div>
                         </div>
 
@@ -594,8 +582,8 @@ function getBMIPointerPercent(bmi) {
 window.setUnits = function(unit) {
     healthProfile.units = unit;
     saveNutritionState();
-    const c = document.getElementById('main-content');
-    if (c) window.renderBMIView(c.firstElementChild || c);
+    const mount = document.getElementById('bmi-view-root') || document.getElementById('main-content');
+    if (mount) window.renderBMIView(mount);
 };
 
 window.syncHeightMetric = function(val) {
@@ -844,8 +832,25 @@ let currentTrackerSubTab = 'daily-log'; // 'daily-log' | 'meal-planner' | 'recip
 let addingToMealType = 'breakfast';
 let generatedWeeklyPlan = null;
 
+function _rerenderFoodTrackerPreservingBreadcrumbs() {
+    const mount = document.getElementById('food-tracker-root');
+    if (mount) {
+        window.renderFoodTrackerView(mount);
+        return;
+    }
+    const c = document.getElementById('main-content');
+    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+}
+
 window.renderFoodTrackerView = function(container) {
     loadNutritionState();
+    let mount = container.id === 'food-tracker-root' ? container : container.querySelector('#food-tracker-root');
+    if (!mount) {
+        mount = document.createElement('div');
+        mount.id = 'food-tracker-root';
+        container.appendChild(mount);
+    }
+
     const logData = getFoodLogs(activeTrackerDate);
     const totals = computeDayTotals(logData);
     const targetKcal = healthProfile.target_calories || 2200;
@@ -859,36 +864,45 @@ window.renderFoodTrackerView = function(container) {
     const cPct = Math.min(100, Math.round((totals.c / targetC) * 100));
     const fPct = Math.min(100, Math.round((totals.f / targetF) * 100));
 
-    container.innerHTML = `
+    mount.innerHTML = `
         <!-- Hero Header -->
-        <div class="mb-6 relative overflow-hidden p-8 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/food-tracker-hero.jpg') center/cover; background-blend-mode: multiply; background-position: center center;">
-            <div class="relative z-10">
-                <div class="text-cyan mb-2" style="font-size: 0.65rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;">${_t('nutrition.moduleTag', 'MODULE // NUTRITION & FUEL')}</div>
-                <h2 style="font-family:var(--font-display);font-size:3rem;font-weight:800;text-transform:uppercase;line-height:1;margin-bottom:0.5rem">${_t('nutrition.food', 'Food')} <span class="text-yellow" style="font-size:0.5em; letter-spacing:0.1em;">${_t('nutrition.foodTracker', 'TRACKER')}</span></h2>
-                <p style="color:var(--text-secondary);font-size:0.85rem; max-width: 500px;">${_t('nutrition.foodTrackerDesc', 'Log daily meals, monitor macro targets, generate AI 7-day meal plans, and discover fridge recipes.')}</p>
+        <div class="mb-4 relative overflow-hidden p-5 sm:p-6 rounded-xl glass-card" style="background: linear-gradient(90deg, var(--black-1) 30%, transparent), url('/assets/nutrition/food-tracker-hero.jpg') center/cover; background-blend-mode: multiply; background-position: center center;">
+            <div class="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <div class="text-cyan mb-1.5" style="font-size: 0.65rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;">${_t('nutrition.moduleTag', 'MODULE // NUTRITION & FUEL')}</div>
+                    <h2 style="font-family:var(--font-display);font-size:clamp(2rem,3.6vw,2.75rem);font-weight:800;text-transform:uppercase;line-height:1;margin-bottom:0.4rem">${_t('nutrition.food', 'Food')} <span class="text-yellow" style="font-size:0.5em; letter-spacing:0.1em;">${_t('nutrition.trackerLabel', 'TRACKER')}</span></h2>
+                    <p style="color:var(--text-secondary);font-size:0.85rem; max-width: 520px;">${_t('nutrition.foodTrackerDesc', 'Log daily meals, scan food photos with AI, monitor macro targets, generate AI 7-day meal plans, and discover fridge recipes.')}</p>
+                </div>
+                <div class="flex flex-col items-start sm:items-end gap-1.5">
+                    <button type="button" onclick="openFoodPhotoAnalyzer('lunch')" class="btn-editorial-primary text-xs py-2.5 px-4 flex items-center gap-2">
+                        <span>📸</span>
+                        <span>${_t('nutrition.scanMealPhoto', 'Analyze Meal Photo (AI)')}</span>
+                    </button>
+                    <span id="food-photo-hero-quota" class="font-mono text-[10px] text-[var(--bone-dim)] px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">${getMealPhotoQuotaBadgeText()}</span>
+                </div>
             </div>
         </div>
 
         <!-- Navigation Tabs -->
-        <div class="flex flex-wrap items-center justify-between gap-4 mb-6 border-b border-white/10 pb-4">
-            <div class="flex gap-2">
-                <button onclick="setTrackerSubTab('daily-log')" class="${currentTrackerSubTab === 'daily-log' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-6 border-b border-[var(--border-subtle)] pb-4">
+            <div class="flex flex-wrap gap-2" role="tablist">
+                <button type="button" role="tab" aria-selected="${currentTrackerSubTab === 'daily-log'}" onclick="setTrackerSubTab('daily-log')" class="${currentTrackerSubTab === 'daily-log' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
                     🍳 ${_t('nutrition.dailyMealLog', 'Daily Meal Log')}
                 </button>
-                <button onclick="setTrackerSubTab('meal-planner')" class="${currentTrackerSubTab === 'meal-planner' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
+                <button type="button" role="tab" aria-selected="${currentTrackerSubTab === 'meal-planner'}" onclick="setTrackerSubTab('meal-planner')" class="${currentTrackerSubTab === 'meal-planner' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
                     📋 ${_t('nutrition.aiWeeklyPlanner', 'AI Weekly Planner')}
                 </button>
-                <button onclick="setTrackerSubTab('recipes')" class="${currentTrackerSubTab === 'recipes' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
+                <button type="button" role="tab" aria-selected="${currentTrackerSubTab === 'recipes'}" onclick="setTrackerSubTab('recipes')" class="${currentTrackerSubTab === 'recipes' ? 'btn-primary' : 'btn-secondary'} text-xs uppercase font-bold tracking-wider">
                     🥘 ${_t('nutrition.fridgeRecipeFinder', 'Fridge Recipe Finder')}
                 </button>
             </div>
 
             <!-- Date Picker -->
-            <div class="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-lg border border-white/10">
-                <button onclick="changeTrackerDate(-1)" class="text-dim hover:text-white text-sm px-1">◀</button>
-                <span class="text-xs font-bold text-white tracking-wide" id="disp-tracker-date">${formatTrackerDate(activeTrackerDate)}</span>
-                <button onclick="changeTrackerDate(1)" class="text-dim hover:text-white text-sm px-1">▶</button>
-                <button onclick="setTrackerDateToday()" class="btn-ghost text-[10px] text-cyan ml-2 px-1">${_t('common.today', 'Today')}</button>
+            <div class="flex items-center gap-2 bg-[var(--bg-elevated)] px-3 py-1.5 rounded-lg border border-[var(--border-subtle)]">
+                <button type="button" aria-label="Previous day" onclick="changeTrackerDate(-1)" class="text-[var(--bone-dim)] hover:text-[var(--bone)] text-sm px-1">◀</button>
+                <span class="text-xs font-bold text-[var(--bone)] tracking-wide" id="disp-tracker-date">${formatTrackerDate(activeTrackerDate)}</span>
+                <button type="button" aria-label="Next day" onclick="changeTrackerDate(1)" class="text-[var(--bone-dim)] hover:text-[var(--bone)] text-sm px-1">▶</button>
+                <button type="button" onclick="setTrackerDateToday()" class="btn-ghost text-[10px] text-cyan ml-2 px-1">${_t('common.today', 'Today')}</button>
             </div>
         </div>
 
@@ -1060,7 +1074,8 @@ function renderMealSection(mealType, title, items = []) {
                                     (P: ${food.p}g | C: ${food.c}g | F: ${food.f}g)
                                 </div>
                             </div>
-                            <button onclick="removeFoodItem('${mealType}', ${idx})" class="text-dim hover:text-danger text-xs px-2 py-1 transition-colors" title="Remove">✕</button>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] font-mono text-[var(--bone-dim)]">${food.is_estimated ? '~ EST' : 'VERIFIED'}</span>
+                            <button type="button" aria-label="Remove ${escapeHtml(food.name)}" onclick="removeFoodItem('${mealType}', ${idx})" class="text-dim hover:text-danger text-xs px-2 py-1 transition-colors" title="Remove">✕</button>
                         </div>
                     `).join('')}
                 </div>
@@ -1089,20 +1104,17 @@ window.changeTrackerDate = function(offset) {
     const d = new Date(activeTrackerDate + 'T00:00:00');
     d.setDate(d.getDate() + offset);
     activeTrackerDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
 };
 
 window.setTrackerDateToday = function() {
     activeTrackerDate = getTodayKey();
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
 };
 
 window.setTrackerSubTab = function(tab) {
     currentTrackerSubTab = tab;
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
 };
 
 window.addWater = function(amount) {
@@ -1111,8 +1123,7 @@ window.addWater = function(amount) {
     saveFoodLogs(activeTrackerDate, logData);
     const disp = document.getElementById('disp-water-val');
     if (disp) disp.textContent = `${logData.water_ml} ml`;
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
 };
 
 // ── ADD FOOD MODAL ────────────────────────────────────────────────
@@ -1123,7 +1134,12 @@ function injectAddFoodModal() {
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'add-food-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', 'Add Food Item');
+        modal.setAttribute('aria-hidden', 'true');
         modal.className = 'fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden';
+        modal.onclick = (e) => { if (e.target === modal) window.closeAddFoodModal(); };
         document.body.appendChild(modal);
     }
 }
@@ -1147,16 +1163,19 @@ window.openAddFoodModal = function(mealType) {
                 <button onclick="closeAddFoodModal()" class="btn-ghost text-lg">✕</button>
             </div>
 
-            <!-- Tabs: Search Database vs Custom Entry -->
-            <div class="flex gap-2 my-4">
-                <button id="tab-btn-db" onclick="switchFoodModalTab('db')" class="btn-primary flex-1 text-xs py-2 uppercase font-bold text-black">
-                    🔍 ${_t('nutrition.searchDb', 'Search Database')}
+            <!-- Tabs: Search Database vs Photo AI vs Text AI vs Custom Entry -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 my-3" role="tablist" aria-label="Food logging options">
+                <button type="button" id="tab-btn-db" onclick="switchFoodModalTab('db')" class="btn-primary text-[11px] py-2 px-2 uppercase font-bold whitespace-nowrap">
+                    🔍 ${_t('nutrition.searchDb', 'Database')}
                 </button>
-                <button id="tab-btn-ai" onclick="switchFoodModalTab('ai')" class="btn-secondary flex-1 text-xs py-2 uppercase font-bold">
-                    ✨ ${_t('nutrition.aiAnalyzer', 'AI Analyzer')}
+                <button type="button" id="tab-btn-photo" onclick="switchFoodModalTab('photo')" class="btn-secondary text-[11px] py-2 px-2 uppercase font-bold whitespace-nowrap">
+                    📸 ${_t('nutrition.photoAi', 'Photo AI')}
                 </button>
-                <button id="tab-btn-custom" onclick="switchFoodModalTab('custom')" class="btn-secondary flex-1 text-xs py-2 uppercase font-bold">
-                    ✏️ ${_t('nutrition.manualEntry', 'Manual Entry')}
+                <button type="button" id="tab-btn-ai" onclick="switchFoodModalTab('ai')" class="btn-secondary text-[11px] py-2 px-2 uppercase font-bold whitespace-nowrap">
+                    ✨ ${_t('nutrition.aiAnalyzer', 'Text AI')}
+                </button>
+                <button type="button" id="tab-btn-custom" onclick="switchFoodModalTab('custom')" class="btn-secondary text-[11px] py-2 px-2 uppercase font-bold whitespace-nowrap">
+                    ✏️ ${_t('nutrition.manualEntry', 'Manual')}
                 </button>
             </div>
 
@@ -1199,7 +1218,132 @@ window.openAddFoodModal = function(mealType) {
                 </button>
             </div>
 
-            <!-- Panel 2: AI Food Analyzer -->
+            <!-- Panel 2: AI Meal Photo Vision Analyzer (Upload / Camera / 5-per-day Quota / Custom Key) -->
+            <div id="panel-food-photo" class="hidden flex-1 overflow-y-auto space-y-3 pr-1">
+                <div class="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs font-mono">
+                        <span id="meal-photo-quota-pill" class="font-bold text-[var(--bone)]">${getMealPhotoQuotaBadgeText()}</span>
+                        <span class="block text-[10px] text-[var(--muted)]">Free limit: 5 scans/day &bull; Custom API key = Unlimited</span>
+                    </div>
+                    <button type="button" onclick="toggleFoodPhotoKeyPanel()" class="btn-secondary text-[11px] py-1 px-2.5 font-mono">
+                        🔑 Custom API Key
+                    </button>
+                </div>
+
+                <!-- Custom API Key Drawer -->
+                <div id="meal-photo-key-panel" class="hidden p-3.5 rounded-xl border border-amber-400/35 bg-[var(--bg-elevated)] space-y-2.5">
+                    <div class="flex justify-between items-center">
+                        <span class="font-mono text-[11px] font-bold text-amber-400 uppercase">Custom Vision API Key (Gemini / OpenAI / OpenRouter)</span>
+                        <button type="button" onclick="toggleFoodPhotoKeyPanel()" class="text-xs text-[var(--muted)] hover:text-[var(--bone)]">✕</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <select id="meal-photo-provider-select" aria-label="Vision AI Provider" class="auth-input text-xs py-2">
+                            <option value="auto" ${getMealPhotoCustomProvider() === 'auto' ? 'selected' : ''}>Auto-detect Key</option>
+                            <option value="gemini" ${getMealPhotoCustomProvider() === 'gemini' ? 'selected' : ''}>Google Gemini</option>
+                            <option value="openai" ${getMealPhotoCustomProvider() === 'openai' ? 'selected' : ''}>OpenAI Vision</option>
+                            <option value="openrouter" ${getMealPhotoCustomProvider() === 'openrouter' ? 'selected' : ''}>OpenRouter</option>
+                        </select>
+                        <input type="password" id="meal-photo-custom-key-inp" value="${escapeHtml(getMealPhotoCustomKey())}" placeholder="Paste AIza..., sk-..., or sk-or-... key" aria-label="Custom Vision API key" class="auth-input sm:col-span-2 text-xs py-2">
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="saveMealPhotoCustomKey()" class="btn-primary text-xs py-1.5 px-3 font-bold">Save Key</button>
+                        <button type="button" onclick="clearMealPhotoCustomKey()" class="btn-secondary text-xs py-1.5 px-3">Use Shared 5/Day</button>
+                    </div>
+                </div>
+
+                <!-- Upload or Capture Controls -->
+                <input type="file" id="meal-photo-upload-inp" accept="image/*" class="hidden" onchange="handleMealPhotoFileSelected(event)">
+                <input type="file" id="meal-photo-capture-inp" accept="image/*" capture="environment" class="hidden" onchange="handleMealPhotoFileSelected(event)">
+
+                <div class="grid grid-cols-3 gap-2">
+                    <button type="button" onclick="document.getElementById('meal-photo-upload-inp')?.click()" class="btn-secondary py-2.5 px-2 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                        <span>📁</span><span>Upload File</span>
+                    </button>
+                    <button type="button" onclick="document.getElementById('meal-photo-capture-inp')?.click()" class="btn-secondary py-2.5 px-2 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                        <span>📷</span><span>Take Photo</span>
+                    </button>
+                    <button type="button" onclick="startMealPhotoWebcam()" class="btn-secondary py-2.5 px-2 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                        <span>🎥</span><span>Webcam</span>
+                    </button>
+                </div>
+
+                <!-- Desktop Webcam Live Capture Box -->
+                <div id="meal-photo-webcam-box" class="hidden rounded-xl overflow-hidden border border-[var(--border-medium)] bg-black p-2 space-y-2">
+                    <video id="meal-photo-webcam-video" autoplay playsinline muted class="w-full max-h-48 object-cover rounded-lg bg-black"></video>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="captureMealPhotoFromWebcam()" class="btn-primary flex-1 py-2 text-xs font-bold">📸 Capture Meal Photo</button>
+                        <button type="button" onclick="stopMealPhotoWebcam()" class="btn-secondary py-2 px-3 text-xs">Cancel</button>
+                    </div>
+                </div>
+
+                <!-- Preview + Optional Hint + Analyze -->
+                <div id="meal-photo-preview-wrap" class="hidden p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] space-y-2.5">
+                    <div class="flex items-start gap-3">
+                        <img id="meal-photo-preview-img" src="" alt="Selected meal photo preview" class="w-24 h-24 rounded-lg object-cover border border-[var(--border-medium)] flex-shrink-0">
+                        <div class="flex-1 space-y-2">
+                            <label for="meal-photo-hint-inp" class="text-[10px] font-mono text-[var(--muted)] uppercase block">Optional Meal Hint (Portion / Ingredients)</label>
+                            <input type="text" id="meal-photo-hint-inp" placeholder="e.g. Homemade paneer bowl + 2 rotis" class="auth-input w-full text-xs py-1.5">
+                            <div class="flex items-center justify-between text-[10px] font-mono text-[var(--muted)]">
+                                <span id="meal-photo-file-meta">Ready to analyze</span>
+                                <button type="button" onclick="clearSelectedMealPhoto()" class="text-red-400 hover:underline">Remove</button>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" id="meal-photo-analyze-btn" onclick="analyzeMealPhotoWithAI()" class="btn-primary w-full py-2.5 text-xs uppercase font-bold">
+                        ✨ Analyze Meal Calories &amp; Protein →
+                    </button>
+                </div>
+
+                <!-- Error / Limit Notice -->
+                <div id="meal-photo-error-box" role="alert" class="hidden p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-xs text-red-300"></div>
+
+                <!-- Result Preview & One-Click Logging -->
+                <div id="meal-photo-result-box" class="hidden p-4 rounded-xl bg-[var(--bg-elevated)] border border-[rgba(0,229,255,0.35)] space-y-3">
+                    <div class="flex justify-between items-start gap-2">
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-display font-extrabold text-sm text-[var(--bone)]" id="photo-res-name">--</span>
+                                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30">~ AI PHOTO ESTIMATE</span>
+                            </div>
+                            <span class="text-[11px] font-mono text-[var(--muted)]" id="photo-res-meta">--</span>
+                        </div>
+                        <span class="text-lg font-display font-extrabold text-yellow flex-shrink-0" id="photo-res-cals">0 kcal</span>
+                    </div>
+                    <div class="grid grid-cols-4 gap-2 text-center py-2 px-2 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-xs font-mono">
+                        <div><span class="text-[10px] text-[var(--muted)] block">Protein</span><strong id="photo-res-pro" class="text-cyan">0g</strong></div>
+                        <div><span class="text-[10px] text-[var(--muted)] block">Carbs</span><strong id="photo-res-carbs" class="text-[var(--bone)]">0g</strong></div>
+                        <div><span class="text-[10px] text-[var(--muted)] block">Fat</span><strong id="photo-res-fat" class="text-[var(--bone)]">0g</strong></div>
+                        <div><span class="text-[10px] text-[var(--muted)] block">Fiber</span><strong id="photo-res-fib" class="text-[var(--bone)]">0g</strong></div>
+                    </div>
+                    <div id="photo-res-items" class="text-[11px] font-mono text-[var(--bone-dim)] space-y-1"></div>
+                    <p id="photo-res-notes" class="text-[11px] text-[var(--text-secondary)] italic"></p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label for="meal-photo-slot-select" class="text-[10px] font-mono text-[var(--muted)] uppercase block mb-1">Log to Meal Slot</label>
+                            <select id="meal-photo-slot-select" class="auth-input w-full text-xs py-1.5">
+                                <option value="breakfast">Breakfast</option>
+                                <option value="lunch">Lunch</option>
+                                <option value="dinner">Dinner</option>
+                                <option value="snacks">Snacks</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="meal-photo-mult-select" class="text-[10px] font-mono text-[var(--muted)] uppercase block mb-1">Portion Size</label>
+                            <select id="meal-photo-mult-select" class="auth-input w-full text-xs py-1.5">
+                                <option value="0.5">0.5x Serving</option>
+                                <option value="1" selected>1.0x Serving</option>
+                                <option value="1.5">1.5x Serving</option>
+                                <option value="2">2.0x Serving</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" onclick="addAnalyzedPhotoMealToLog()" class="btn-primary w-full py-2.5 text-xs uppercase font-bold">
+                        ✓ Add Analyzed Meal to Food Log
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel 2B: AI Text Food Analyzer -->
             <div id="panel-food-ai" class="hidden space-y-4 pr-1">
                 <div>
                     <label class="text-xs text-dim block mb-1 uppercase font-semibold">${_t('nutrition.describeFood', 'Describe Any Food or Meal')}</label>
@@ -1275,12 +1419,24 @@ window.openAddFoodModal = function(mealType) {
         </div>
     `;
 
-    modal.classList.remove('hidden');
+    if (window.LuminixModal?.open) {
+        window.LuminixModal.open(modal, modal.querySelector('#food-search-inp'));
+    } else {
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+    }
 };
 
 window.closeAddFoodModal = function() {
+    window.stopMealPhotoWebcam?.();
     const modal = document.getElementById('add-food-modal');
-    if (modal) modal.classList.add('hidden');
+    if (!modal) return;
+    if (window.LuminixModal?.close) {
+        window.LuminixModal.close(modal);
+    } else {
+        modal.classList.add('hidden');
+        modal.setAttribute('aria-hidden', 'true');
+    }
 };
 
 let currentAiAnalyzedItem = null;
@@ -1295,6 +1451,7 @@ window.analyzeFoodWithAI = async function() {
     if (btn) btn.textContent = '✨ Luna AI is analyzing...';
 
     let a = null;
+    let isHeuristicEstimate = false;
 
     try {
         const res = await fetch('/v1/nutrition/ai-food-analysis', {
@@ -1304,13 +1461,14 @@ window.analyzeFoodWithAI = async function() {
         });
         if (res.ok) {
             const data = await res.json().catch(() => null);
-            if (data && data.analysis) a = data.analysis;
+            if (data && data.analysis) a = { ...data.analysis, is_estimated: false };
         }
     } catch (_) {}
 
-    // Autonomous client-side nutritional breakdown fallback
+    // Client-side heuristic breakdown fallback when API unavailable (explicitly labeled)
     if (!a) {
         a = computeClientFoodAnalysis(query);
+        isHeuristicEstimate = true;
     }
 
     currentAiAnalyzedItem = a;
@@ -1328,15 +1486,17 @@ window.analyzeFoodWithAI = async function() {
         const notesEl = document.getElementById('ai-res-notes');
 
         if (nameEl) nameEl.textContent = a.food_name || query;
-        if (servingEl) servingEl.textContent = a.estimated_serving || '1 portion';
-        if (kcalEl) kcalEl.textContent = `${a.calories} kcal`;
-        if (scoreEl) scoreEl.textContent = `Health Score: ${a.health_score || 85}/100`;
+        if (servingEl) servingEl.textContent = `${a.estimated_serving || '1 portion'}${isHeuristicEstimate ? ' • Local Heuristic Estimate' : ' • Verified AI Estimate'}`;
+        if (kcalEl) kcalEl.textContent = `${isHeuristicEstimate ? '~' : ''}${a.calories} kcal`;
+        if (scoreEl) scoreEl.textContent = isHeuristicEstimate
+            ? `Estimate (~${a.health_score || 85}/100)`
+            : `Health Score: ${a.health_score || 85}/100`;
         if (pEl) pEl.textContent = `${a.protein_g}g`;
         if (cEl) cEl.textContent = `${a.carbs_g}g`;
         if (fEl) fEl.textContent = `${a.fat_g}g`;
         if (fiberEl) fiberEl.textContent = `${a.fiber_g || 0}g`;
-        if (notesEl) notesEl.textContent = a.analysis_notes || 'Clinical macro assessment by Luna Engine.';
-        showToast('Meal analyzed successfully!');
+        if (notesEl) notesEl.textContent = a.analysis_notes || 'Nutritional estimate by Luna Engine.';
+        showToast(isHeuristicEstimate ? 'Computed local nutritional estimate (~heuristic).' : 'Meal analyzed successfully!');
     }
     if (btn) btn.textContent = '✨ Analyze Meal with Luna AI';
 };
@@ -1353,35 +1513,48 @@ window.commitAddAiAnalyzedFood = function() {
         kcal: a.calories || 250,
         p: a.protein_g || 10,
         c: a.carbs_g || 20,
-        f: a.fat_g || 5
+        f: a.fat_g || 5,
+        is_estimated: Boolean(a.is_estimated)
     });
 
     saveFoodLogs(activeTrackerDate, logData);
     closeAddFoodModal();
     showToast(`Added "${a.food_name}" to ${addingToMealType}!`);
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
 };
 
 window.switchFoodModalTab = function(tab) {
+    if (tab !== 'photo') {
+        window.stopMealPhotoWebcam?.();
+    }
     const pDb = document.getElementById('panel-food-db');
+    const pPhoto = document.getElementById('panel-food-photo');
     const pAi = document.getElementById('panel-food-ai');
     const pCust = document.getElementById('panel-food-custom');
     const bDb = document.getElementById('tab-btn-db');
+    const bPhoto = document.getElementById('tab-btn-photo');
     const bAi = document.getElementById('tab-btn-ai');
     const bCust = document.getElementById('tab-btn-custom');
 
     pDb?.classList.add('hidden');
+    pPhoto?.classList.add('hidden');
     pAi?.classList.add('hidden');
     pCust?.classList.add('hidden');
 
     bDb?.classList.replace('btn-primary', 'btn-secondary');
+    bPhoto?.classList.replace('btn-primary', 'btn-secondary');
     bAi?.classList.replace('btn-primary', 'btn-secondary');
     bCust?.classList.replace('btn-primary', 'btn-secondary');
 
     if (tab === 'db') {
         pDb?.classList.remove('hidden');
         bDb?.classList.replace('btn-secondary', 'btn-primary');
+    } else if (tab === 'photo') {
+        pPhoto?.classList.remove('hidden');
+        bPhoto?.classList.replace('btn-secondary', 'btn-primary');
+        const slotSel = document.getElementById('meal-photo-slot-select');
+        if (slotSel && addingToMealType) slotSel.value = addingToMealType;
+        syncMealPhotoQuotaFromServer?.();
     } else if (tab === 'ai') {
         pAi?.classList.remove('hidden');
         bAi?.classList.replace('btn-secondary', 'btn-primary');
@@ -1391,12 +1564,403 @@ window.switchFoodModalTab = function(tab) {
     }
 };
 
+// ── MEAL PHOTO AI ANALYZER (DEVICE UPLOAD + CAMERA CAPTURE + 5/DAY QUOTA + CUSTOM API) ──
+const MEAL_PHOTO_DAILY_LIMIT = 5;
+const MEAL_PHOTO_QUOTA_KEY = 'luminix_meal_photo_daily_quota';
+const MEAL_PHOTO_CUSTOM_KEY_STORAGE = 'luminix_custom_photo_api_key';
+const MEAL_PHOTO_PROVIDER_STORAGE = 'luminix_custom_photo_provider';
+let selectedMealPhotoDataUrl = '';
+let selectedMealPhotoMime = 'image/jpeg';
+let currentPhotoAnalyzedItem = null;
+let mealPhotoWebcamStream = null;
+
+function _getMealPhotoDailyState() {
+    const today = typeof getTodayKey === 'function' ? getTodayKey() : new Date().toISOString().slice(0, 10);
+    try {
+        const parsed = JSON.parse(localStorage.getItem(MEAL_PHOTO_QUOTA_KEY) || '{}');
+        if (parsed.date === today && typeof parsed.count === 'number') {
+            return { date: today, count: Math.max(0, parsed.count) };
+        }
+    } catch (_) {}
+    return { date: today, count: 0 };
+}
+
+function _setMealPhotoDailyCount(count, serverDate) {
+    const today = serverDate || (typeof getTodayKey === 'function' ? getTodayKey() : new Date().toISOString().slice(0, 10));
+    try {
+        localStorage.setItem(MEAL_PHOTO_QUOTA_KEY, JSON.stringify({ date: today, count: Math.max(0, Number(count) || 0) }));
+    } catch (_) {}
+}
+
+function getMealPhotoCustomKey() {
+    try {
+        if (localStorage.getItem('luminix_photo_use_shared') === '1') return '';
+        const own = (localStorage.getItem(MEAL_PHOTO_CUSTOM_KEY_STORAGE) || '').trim();
+        if (own) return own;
+        if (typeof window.getGeminiApiKey === 'function') {
+            const shared = (window.getGeminiApiKey() || '').trim();
+            if (shared) return shared;
+        }
+        return (localStorage.getItem('luminix_custom_gemini_key') || '').trim();
+    } catch (_) {
+        return '';
+    }
+}
+
+function getMealPhotoCustomProvider() {
+    try {
+        return (localStorage.getItem(MEAL_PHOTO_PROVIDER_STORAGE) || 'auto').trim() || 'auto';
+    } catch (_) {
+        return 'auto';
+    }
+}
+
+function getMealPhotoRemainingToday() {
+    if (getMealPhotoCustomKey().length >= 8) return Infinity;
+    return Math.max(0, MEAL_PHOTO_DAILY_LIMIT - _getMealPhotoDailyState().count);
+}
+
+function getMealPhotoQuotaBadgeText() {
+    const custom = getMealPhotoCustomKey();
+    if (custom.length >= 8) {
+        return '🔑 Custom API Key Active (Unlimited)';
+    }
+    const rem = getMealPhotoRemainingToday();
+    return rem > 0
+        ? `⚡ ${rem} / ${MEAL_PHOTO_DAILY_LIMIT} Free Scans Left Today`
+        : `⚠️ 0 / ${MEAL_PHOTO_DAILY_LIMIT} Free Scans Today (Add Key)`;
+}
+
+function _refreshMealPhotoQuotaBadges() {
+    const text = getMealPhotoQuotaBadgeText();
+    const pill = document.getElementById('meal-photo-quota-pill');
+    const hero = document.getElementById('food-photo-hero-quota');
+    if (pill) pill.textContent = text;
+    if (hero) hero.textContent = text;
+}
+
+async function syncMealPhotoQuotaFromServer() {
+    try {
+        const hdrs = window.luminixAuth?.authHeaders ? window.luminixAuth.authHeaders() : {};
+        const res = await fetch('/v1/nutrition/ai-food-photo/quota', { headers: hdrs, credentials: 'include' });
+        if (res.ok) {
+            const q = await res.json();
+            if (typeof q.used_today === 'number') {
+                const local = _getMealPhotoDailyState();
+                const merged = Math.max(local.count, q.used_today);
+                _setMealPhotoDailyCount(merged, local.date);
+            }
+        }
+    } catch (_) {}
+    _refreshMealPhotoQuotaBadges();
+}
+
+window.openFoodPhotoAnalyzer = function(mealType = 'lunch') {
+    window.openAddFoodModal(mealType);
+    window.switchFoodModalTab('photo');
+};
+
+window.toggleFoodPhotoKeyPanel = function() {
+    const panel = document.getElementById('meal-photo-key-panel');
+    if (panel) panel.classList.toggle('hidden');
+};
+
+window.saveMealPhotoCustomKey = function() {
+    const inp = document.getElementById('meal-photo-custom-key-inp');
+    const provSel = document.getElementById('meal-photo-provider-select');
+    const key = (inp?.value || '').trim();
+    const prov = (provSel?.value || 'auto').trim();
+    if (!key || key.length < 8) {
+        showToast('Please enter a valid API key first.');
+        return;
+    }
+    try {
+        localStorage.removeItem('luminix_photo_use_shared');
+        localStorage.setItem(MEAL_PHOTO_CUSTOM_KEY_STORAGE, key);
+        localStorage.setItem(MEAL_PHOTO_PROVIDER_STORAGE, prov);
+        if ((prov === 'gemini' || (prov === 'auto' && key.startsWith('AIza'))) && typeof window.setGeminiApiKey === 'function') {
+            window.setGeminiApiKey(key);
+        }
+    } catch (_) {}
+    _refreshMealPhotoQuotaBadges();
+    document.getElementById('meal-photo-key-panel')?.classList.add('hidden');
+    document.getElementById('meal-photo-error-box')?.classList.add('hidden');
+    showToast('Custom Meal Photo API key saved! Daily limit unlocked.');
+};
+
+window.clearMealPhotoCustomKey = function() {
+    try {
+        localStorage.removeItem(MEAL_PHOTO_CUSTOM_KEY_STORAGE);
+        localStorage.removeItem(MEAL_PHOTO_PROVIDER_STORAGE);
+        localStorage.setItem('luminix_photo_use_shared', '1');
+    } catch (_) {}
+    const inp = document.getElementById('meal-photo-custom-key-inp');
+    if (inp) inp.value = '';
+    _refreshMealPhotoQuotaBadges();
+    showToast('Switched back to shared server API (5 free scans/day).');
+};
+
+function _applySelectedMealPhoto(dataUrl, mime, metaLabel) {
+    selectedMealPhotoDataUrl = dataUrl;
+    selectedMealPhotoMime = mime || 'image/jpeg';
+    currentPhotoAnalyzedItem = null;
+    const img = document.getElementById('meal-photo-preview-img');
+    const wrap = document.getElementById('meal-photo-preview-wrap');
+    const meta = document.getElementById('meal-photo-file-meta');
+    const errBox = document.getElementById('meal-photo-error-box');
+    const resBox = document.getElementById('meal-photo-result-box');
+    if (img) img.src = dataUrl;
+    if (meta) meta.textContent = metaLabel || 'Photo ready for AI vision scan';
+    if (wrap) wrap.classList.remove('hidden');
+    if (errBox) errBox.classList.add('hidden');
+    if (resBox) resBox.classList.add('hidden');
+}
+
+window.clearSelectedMealPhoto = function() {
+    selectedMealPhotoDataUrl = '';
+    currentPhotoAnalyzedItem = null;
+    document.getElementById('meal-photo-preview-wrap')?.classList.add('hidden');
+    document.getElementById('meal-photo-result-box')?.classList.add('hidden');
+    document.getElementById('meal-photo-error-box')?.classList.add('hidden');
+    const up = document.getElementById('meal-photo-upload-inp');
+    const cap = document.getElementById('meal-photo-capture-inp');
+    if (up) up.value = '';
+    if (cap) cap.value = '';
+};
+
+function _compressImageSourceToJpeg(imgEl) {
+    const maxDim = 1024;
+    let w = imgEl.naturalWidth || imgEl.videoWidth || 640;
+    let h = imgEl.naturalHeight || imgEl.videoHeight || 480;
+    if (w > maxDim || h > maxDim) {
+        const scale = Math.min(maxDim / w, maxDim / h);
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+    }
+    const cvs = document.createElement('canvas');
+    cvs.width = w;
+    cvs.height = h;
+    const ctx = cvs.getContext('2d');
+    ctx.drawImage(imgEl, 0, 0, w, h);
+    return { dataUrl: cvs.toDataURL('image/jpeg', 0.84), width: w, height: h };
+}
+
+window.handleMealPhotoFileSelected = function(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+        showToast('Please select a valid image file (JPG, PNG, or WebP).');
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+        const rawUrl = String(ev?.target?.result || '');
+        const img = new Image();
+        img.onload = function() {
+            const { dataUrl, width, height } = _compressImageSourceToJpeg(img);
+            const kb = Math.round((dataUrl.length * 0.75) / 1024);
+            _applySelectedMealPhoto(dataUrl, 'image/jpeg', `${file.name} • ${width}×${height} (${kb} KB)`);
+        };
+        img.onerror = function() {
+            _applySelectedMealPhoto(rawUrl, file.type || 'image/jpeg', file.name);
+        };
+        img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+};
+
+window.startMealPhotoWebcam = async function() {
+    const box = document.getElementById('meal-photo-webcam-box');
+    const video = document.getElementById('meal-photo-webcam-video');
+    const errBox = document.getElementById('meal-photo-error-box');
+    if (!navigator.mediaDevices?.getUserMedia) {
+        if (errBox) {
+            errBox.textContent = 'Webcam capture is not supported in this browser. Use Upload File or Take Photo instead.';
+            errBox.classList.remove('hidden');
+        }
+        return;
+    }
+    try {
+        window.stopMealPhotoWebcam();
+        mealPhotoWebcamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (video) {
+            video.srcObject = mealPhotoWebcamStream;
+            await video.play();
+        }
+        box?.classList.remove('hidden');
+        errBox?.classList.add('hidden');
+    } catch (e) {
+        if (errBox) {
+            errBox.textContent = 'Camera permission denied or unavailable. Please upload a meal photo from your device.';
+            errBox.classList.remove('hidden');
+        }
+    }
+};
+
+window.captureMealPhotoFromWebcam = function() {
+    const video = document.getElementById('meal-photo-webcam-video');
+    if (!video || !(video.videoWidth > 0)) {
+        showToast('Webcam frame not ready yet. Wait a second and try again.');
+        return;
+    }
+    const { dataUrl, width, height } = _compressImageSourceToJpeg(video);
+    const kb = Math.round((dataUrl.length * 0.75) / 1024);
+    window.stopMealPhotoWebcam();
+    _applySelectedMealPhoto(dataUrl, 'image/jpeg', `Camera Capture • ${width}×${height} (${kb} KB)`);
+};
+
+window.stopMealPhotoWebcam = function() {
+    if (mealPhotoWebcamStream) {
+        try { mealPhotoWebcamStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+        mealPhotoWebcamStream = null;
+    }
+    const video = document.getElementById('meal-photo-webcam-video');
+    if (video) video.srcObject = null;
+    document.getElementById('meal-photo-webcam-box')?.classList.add('hidden');
+};
+
+window.analyzeMealPhotoWithAI = async function() {
+    const errBox = document.getElementById('meal-photo-error-box');
+    const resBox = document.getElementById('meal-photo-result-box');
+    const btn = document.getElementById('meal-photo-analyze-btn');
+    if (!selectedMealPhotoDataUrl) {
+        showToast('Please upload or capture a meal photo first.');
+        return;
+    }
+
+    const customKey = getMealPhotoCustomKey();
+    const customProvider = getMealPhotoCustomProvider();
+    const usingCustom = customKey.length >= 8;
+    const localState = _getMealPhotoDailyState();
+
+    if (!usingCustom && localState.count >= MEAL_PHOTO_DAILY_LIMIT) {
+        if (errBox) {
+            errBox.textContent = `Daily free limit reached (${MEAL_PHOTO_DAILY_LIMIT}/${MEAL_PHOTO_DAILY_LIMIT} today). Add your own Gemini, OpenAI, or OpenRouter API key above to keep scanning today.`;
+            errBox.classList.remove('hidden');
+        }
+        document.getElementById('meal-photo-key-panel')?.classList.remove('hidden');
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Analyzing meal photo with AI vision...'; }
+    errBox?.classList.add('hidden');
+    resBox?.classList.add('hidden');
+
+    const hint = (document.getElementById('meal-photo-hint-inp')?.value || '').trim();
+    const headers = {
+        'Content-Type': 'application/json',
+        ...(window.luminixAuth?.authHeaders ? window.luminixAuth.authHeaders() : {})
+    };
+
+    try {
+        const res = await fetch('/v1/nutrition/ai-food-photo', {
+            method: 'POST',
+            headers,
+            credentials: 'include',
+            body: JSON.stringify({
+                image_base64: selectedMealPhotoDataUrl,
+                mime_type: selectedMealPhotoMime,
+                meal_hint: hint,
+                api_key: usingCustom ? customKey : null,
+                provider: usingCustom ? customProvider : 'auto',
+            }),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok || !data?.analysis) {
+            const detail = data?.detail || `AI vision analysis failed (HTTP ${res.status}).`;
+            if (res.status === 429) {
+                _setMealPhotoDailyCount(MEAL_PHOTO_DAILY_LIMIT, localState.date);
+                _refreshMealPhotoQuotaBadges();
+                document.getElementById('meal-photo-key-panel')?.classList.remove('hidden');
+            } else if (res.status === 503) {
+                document.getElementById('meal-photo-key-panel')?.classList.remove('hidden');
+            }
+            if (errBox) {
+                errBox.textContent = detail;
+                errBox.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (!usingCustom) {
+            const nextCount = data.quota?.used_today !== undefined ? Number(data.quota.used_today) : (localState.count + 1);
+            _setMealPhotoDailyCount(nextCount, localState.date);
+            _refreshMealPhotoQuotaBadges();
+        }
+
+        const a = data.analysis;
+        currentPhotoAnalyzedItem = a;
+        const nameEl = document.getElementById('photo-res-name');
+        const metaEl = document.getElementById('photo-res-meta');
+        const calEl = document.getElementById('photo-res-cals');
+        const proEl = document.getElementById('photo-res-pro');
+        const carbEl = document.getElementById('photo-res-carbs');
+        const fatEl = document.getElementById('photo-res-fat');
+        const fibEl = document.getElementById('photo-res-fib');
+        const itemsEl = document.getElementById('photo-res-items');
+        const notesEl = document.getElementById('photo-res-notes');
+
+        if (nameEl) nameEl.textContent = a.food_name || 'Analyzed Meal';
+        if (metaEl) metaEl.textContent = `${a.estimated_serving || '1 meal'} • Score: ${a.health_score || 78}/100 • ${(data.provider || 'vision').toUpperCase()}`;
+        if (calEl) calEl.textContent = `${Math.round(Number(a.calories) || 0)} kcal`;
+        if (proEl) proEl.textContent = `${Number(a.protein_g || 0).toFixed(1)}g`;
+        if (carbEl) carbEl.textContent = `${Number(a.carbs_g || 0).toFixed(1)}g`;
+        if (fatEl) fatEl.textContent = `${Number(a.fat_g || 0).toFixed(1)}g`;
+        if (fibEl) fibEl.textContent = `${Number(a.fiber_g || 0).toFixed(1)}g`;
+        if (itemsEl) {
+            const detected = Array.isArray(a.detected_items) ? a.detected_items : [];
+            itemsEl.innerHTML = detected.length
+                ? `<div class="font-bold text-[10px] uppercase text-[var(--muted)] mb-1">Detected Components</div>` + detected.map(it =>
+                    `<div class="flex justify-between"><span>• ${escapeHtml(it.name)} (${escapeHtml(it.portion)})</span><span>${Math.round(Number(it.calories) || 0)} kcal / ${Number(it.protein_g || 0).toFixed(1)}g P</span></div>`
+                  ).join('')
+                : '';
+        }
+        if (notesEl) notesEl.textContent = a.analysis_notes || '';
+        resBox?.classList.remove('hidden');
+        showToast(`Meal photo analyzed: ${Math.round(Number(a.calories) || 0)} kcal • ${Number(a.protein_g || 0).toFixed(1)}g protein!`);
+    } catch (e) {
+        if (errBox) {
+            errBox.textContent = 'Network error reaching Meal Photo AI service. Please verify connection and retry.';
+            errBox.classList.remove('hidden');
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ Analyze Meal Calories & Protein →'; }
+    }
+};
+
+window.addAnalyzedPhotoMealToLog = function() {
+    if (!currentPhotoAnalyzedItem) return;
+    const slotSel = document.getElementById('meal-photo-slot-select');
+    const multSel = document.getElementById('meal-photo-mult-select');
+    const slot = (slotSel?.value || addingToMealType || 'lunch').toLowerCase();
+    const mult = parseFloat(multSel?.value || '1') || 1;
+    const a = currentPhotoAnalyzedItem;
+    const logData = getFoodLogs(activeTrackerDate);
+    if (!logData[slot]) logData[slot] = [];
+    logData[slot].push({
+        id: 'photo_ai_' + Date.now(),
+        name: a.food_name || 'AI Scanned Meal',
+        amount: mult,
+        unit: a.estimated_serving || '1 plated meal',
+        cal: Math.round((Number(a.calories) || 0) * mult),
+        pro: Math.round((Number(a.protein_g) || 0) * mult * 10) / 10,
+        carbs: Math.round((Number(a.carbs_g) || 0) * mult * 10) / 10,
+        fat: Math.round((Number(a.fat_g) || 0) * mult * 10) / 10,
+        is_estimated: true,
+    });
+    saveFoodLogs(activeTrackerDate, logData);
+    closeAddFoodModal();
+    _rerenderFoodTrackerPreservingBreadcrumbs();
+    showToast(`Logged "${a.food_name}" (${Math.round((Number(a.calories) || 0) * mult)} kcal) to ${slot}!`);
+};
+
 function renderFoodDbList(foods) {
     if (!foods.length) return `<div class="text-xs text-dim py-4 text-center">No matching food found. Try Custom Entry.</div>`;
     return foods.map(f => `
-        <div onclick="selectFoodDbItem('${f.id}')" class="p-2.5 rounded-lg bg-black/30 border border-white/5 hover:border-cyan/40 hover:bg-cyan/5 cursor-pointer flex justify-between items-center transition-all">
+        <div role="button" tabindex="0" onclick="selectFoodDbItem('${f.id}')" class="p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-cyan/40 cursor-pointer flex justify-between items-center transition-all">
             <div>
-                <span class="text-xs font-bold text-white">${f.name}</span>
+                <span class="text-xs font-bold text-[var(--bone)]">${f.name}</span>
                 <span class="text-[10px] text-dim ml-2">(${f.baseQty} ${f.unit})</span>
             </div>
             <div class="text-right">
@@ -1469,8 +2033,7 @@ window.commitAddFoodFromDb = function() {
     saveFoodLogs(activeTrackerDate, logData);
 
     closeAddFoodModal();
-    const c = document.getElementById('main-content');
-    if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
     showToast(`Added ${foodItem.name} to ${addingToMealType}.`);
 };
 
@@ -1478,7 +2041,6 @@ window.commitAddCustomFood = function() {
     const name = document.getElementById('cust-food-name')?.value?.trim();
     if (!name) {
         if (window.showError) window.showError('Please enter a food name');
-        else alert('Please enter a food name');
         return;
     }
     const portion = document.getElementById('cust-food-portion')?.value?.trim() || '1 serving';
@@ -1494,8 +2056,7 @@ window.commitAddCustomFood = function() {
     saveFoodLogs(activeTrackerDate, logData);
 
     closeAddFoodModal();
-    const cont = document.getElementById('main-content');
-    if (cont) window.renderFoodTrackerView(cont.firstElementChild || cont);
+    _rerenderFoodTrackerPreservingBreadcrumbs();
     showToast(`Added custom food ${foodItem.name}.`);
 };
 
@@ -1504,19 +2065,80 @@ window.removeFoodItem = function(mealType, index) {
     if (logData[mealType] && logData[mealType][index] !== undefined) {
         logData[mealType].splice(index, 1);
         saveFoodLogs(activeTrackerDate, logData);
-        const c = document.getElementById('main-content');
-        if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+        _rerenderFoodTrackerPreservingBreadcrumbs();
     }
 };
 
 window.openTargetConfigModal = function() {
-    const newKcal = prompt('Enter Daily Target Calories (kcal):', healthProfile.target_calories || 2200);
-    if (newKcal && !isNaN(newKcal)) {
-        healthProfile.target_calories = +newKcal;
-        saveNutritionState();
-        const c = document.getElementById('main-content');
-        if (c) window.renderFoodTrackerView(c.firstElementChild || c);
+    let overlay = document.getElementById('target-config-modal-overlay');
+    if (overlay) overlay.remove();
+
+    overlay = document.createElement('div');
+    overlay.id = 'target-config-modal-overlay';
+    overlay.className = 'modal-overlay active';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Edit Daily Nutrition Targets');
+    overlay.innerHTML = `
+        <div class="modal-box max-w-[420px]" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
+                <h3 class="font-display text-sm font-bold uppercase tracking-wider text-[var(--bone)]">Edit Daily Nutrition Targets</h3>
+                <button type="button" id="target-cfg-close" aria-label="Close" class="text-[var(--bone-dim)] hover:text-[var(--bone)] font-mono text-lg">&times;</button>
+            </div>
+            <form id="target-cfg-form" class="space-y-3 mt-4">
+                <div class="form-group-editorial">
+                    <label for="cfg-target-kcal" class="form-label-editorial text-[10px]">DAILY CALORIE TARGET (KCAL)</label>
+                    <input type="number" id="cfg-target-kcal" min="800" max="8000" required value="${healthProfile.target_calories || 2200}" class="form-input-editorial">
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="form-group-editorial">
+                        <label for="cfg-target-p" class="form-label-editorial text-[10px]">PROTEIN (G)</label>
+                        <input type="number" id="cfg-target-p" min="20" max="600" required value="${healthProfile.target_protein || 140}" class="form-input-editorial">
+                    </div>
+                    <div class="form-group-editorial">
+                        <label for="cfg-target-c" class="form-label-editorial text-[10px]">CARBS (G)</label>
+                        <input type="number" id="cfg-target-c" min="0" max="1000" required value="${healthProfile.target_carbs || 240}" class="form-input-editorial">
+                    </div>
+                    <div class="form-group-editorial">
+                        <label for="cfg-target-f" class="form-label-editorial text-[10px]">FAT (G)</label>
+                        <input type="number" id="cfg-target-f" min="15" max="400" required value="${healthProfile.target_fat || 70}" class="form-input-editorial">
+                    </div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+                    <button type="button" id="target-cfg-cancel" class="btn-editorial-secondary text-xs py-2 px-4">Cancel</button>
+                    <button type="submit" class="btn-editorial-primary text-xs py-2 px-4">Save Targets</button>
+                </div>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    const close = () => {
+        if (window.LuminixModal?.close) window.LuminixModal.close(overlay);
+        overlay.remove();
+    };
+    overlay.onclick = (e) => { if (e.target === overlay) close(); };
+    overlay.querySelector('#target-cfg-close')?.addEventListener('click', close);
+    overlay.querySelector('#target-cfg-cancel')?.addEventListener('click', close);
+    if (window.LuminixModal?.open) {
+        window.LuminixModal.open(overlay, overlay.querySelector('#cfg-target-kcal'));
+    } else {
+        setTimeout(() => overlay.querySelector('#cfg-target-kcal')?.focus(), 20);
     }
+    overlay.querySelector('#target-cfg-form')?.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const k = +overlay.querySelector('#cfg-target-kcal').value;
+        const p = +overlay.querySelector('#cfg-target-p').value;
+        const c = +overlay.querySelector('#cfg-target-c').value;
+        const f = +overlay.querySelector('#cfg-target-f').value;
+        if (k >= 800) healthProfile.target_calories = k;
+        if (p >= 20) healthProfile.target_protein = p;
+        if (c >= 0) healthProfile.target_carbs = c;
+        if (f >= 15) healthProfile.target_fat = f;
+        saveNutritionState();
+        close();
+        _rerenderFoodTrackerPreservingBreadcrumbs();
+        showToast('Daily nutrition targets updated!');
+    });
 };
 
 // ── SUB-VIEW: 7-DAY AI WEEKLY PLANNER ─────────────────────────────
@@ -1850,19 +2472,24 @@ function getDefaultApiKey() {
     return '';
 }
 
-window.getGeminiApiKey = function() {
-    return localStorage.getItem('luminix_gemini_api_key') || window._luminix_ai_key || '';
-};
+if (!window.getGeminiApiKey) {
+    window.getGeminiApiKey = function() {
+        return localStorage.getItem('luminix_gemini_api_key') || window._luminix_ai_key || '';
+    };
+}
 
-window.setGeminiApiKey = function(key) {
-    if (key && key.trim()) {
-        localStorage.setItem('luminix_gemini_api_key', key.trim());
-        window._luminix_ai_key = key.trim();
-    } else {
-        localStorage.removeItem('luminix_gemini_api_key');
-        window._luminix_ai_key = '';
-    }
-};
+if (!window.setGeminiApiKey) {
+    window.setGeminiApiKey = function(key) {
+        if (key && key.trim()) {
+            localStorage.setItem('luminix_gemini_api_key', key.trim());
+            window._luminix_ai_key = key.trim();
+        } else {
+            localStorage.removeItem('luminix_gemini_api_key');
+            window._luminix_ai_key = '';
+        }
+        if (typeof window.updateGeminiKeyBadge === 'function') window.updateGeminiKeyBadge();
+    };
+}
 
 // Auto-sync configured key status from server if available
 (async function syncServerKey() {
@@ -1944,11 +2571,11 @@ window.testGeminiConnection = async function() {
         } else {
             const errData = await res.json().catch(() => ({}));
             const msg = errData?.error?.message || `HTTP ${res.status}`;
-            if (feedback) feedback.innerHTML = `<span class="text-red-400">✗ Connection error: ${msg}</span>`;
+            if (feedback) feedback.innerHTML = `<span class="text-red-400">✗ Connection error: ${escapeHtml(msg)}</span>`;
             showToast(`Gemini error: ${msg}`);
         }
     } catch (e) {
-        if (feedback) feedback.innerHTML = `<span class="text-red-400">✗ Network failure: ${e.message}</span>`;
+        if (feedback) feedback.innerHTML = `<span class="text-red-400">✗ Network failure: ${escapeHtml(e.message)}</span>`;
     }
 };
 
@@ -1960,6 +2587,7 @@ function updateGeminiKeyBadge() {
         badge.className = `badge ${isCustom ? 'badge-yellow' : 'badge-cyan'} text-[10px] font-mono font-bold`;
     }
 }
+window.updateGeminiKeyBadge = updateGeminiKeyBadge;
 
 function extractJsonFromText(rawText) {
     if (!rawText) return null;
@@ -1984,7 +2612,10 @@ function extractJsonFromText(rawText) {
 }
 
 async function queryGeminiForRecipes(apiKey, ingredients, cuisine, spiceLevel, customPrompt) {
-    const models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+    if (!apiKey || !String(apiKey).trim()) {
+        return null;
+    }
+    const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-1.5-flash'];
     let langInstruction = '';
     const currLang = (typeof window.luminixI18n !== 'undefined' && window.luminixI18n.getCurrentLang) ? window.luminixI18n.getCurrentLang() : 'en';
     if (currLang && currLang !== 'en') {
@@ -2135,7 +2766,7 @@ function renderRecipeFinderTab() {
                     </p>
                     <div id="api-key-input-row" class="${isApiKeyInputOpen ? '' : 'hidden'} mt-3 pt-3 border-t border-white/10 flex flex-col sm:flex-row gap-2 items-center">
                         <div class="relative flex-1 w-full">
-                            <input type="${isApiKeyMasked ? 'password' : 'text'}" id="gemini-api-key-inp" value="${activeKey}" placeholder="Paste Google Gemini API Key (AQ... or AIza...)" 
+                            <input type="${isApiKeyMasked ? 'password' : 'text'}" id="gemini-api-key-inp" value="${escapeHtml(activeKey)}" placeholder="Paste Google Gemini API Key (AQ... or AIza...)" 
                                 class="auth-input w-full text-xs font-mono pr-20">
                             <button type="button" onclick="toggleApiKeyMask()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-dim hover:text-white px-2 py-0.5 rounded bg-white/10">
                                 <span id="api-key-mask-toggle">${isApiKeyMasked ? '👁️ Show' : '🙈 Hide'}</span>
@@ -2381,6 +3012,10 @@ window.fetchFridgeRecipes = async function(customPrompt) {
     }
 
     let secondsElapsed = 0;
+    if (window._activeRecipeTimerInterval) {
+        clearInterval(window._activeRecipeTimerInterval);
+        window._activeRecipeTimerInterval = null;
+    }
     let timerInterval = null;
 
     if (cont) {
@@ -2424,20 +3059,23 @@ window.fetchFridgeRecipes = async function(customPrompt) {
                 }
             }
         }, 200);
+        window._activeRecipeTimerInterval = timerInterval;
     }
 
     let results = null;
     let lastError = null;
 
-    // 1. Direct Gemini AI generation with the user's API key
-    try {
-        results = await queryGeminiForRecipes(apiKey, list, selectedCuisine, selectedSpiceLevel, userPrompt);
-    } catch (err) {
-        lastError = err;
-        console.warn('Direct Gemini call encountered issue, trying serverless backup:', err);
+    // 1. Direct Gemini AI generation only when user supplied an API key
+    if (apiKey) {
+        try {
+            results = await queryGeminiForRecipes(apiKey, list, selectedCuisine, selectedSpiceLevel, userPrompt);
+        } catch (err) {
+            lastError = err;
+            console.warn('Direct Gemini call encountered issue, trying server relay:', err);
+        }
     }
 
-    // 2. Serverless Netlify backup endpoint if direct call needs assistance
+    // 2. Backend / Serverless backup endpoint if direct call needs assistance
     if (!results || !results.recipes || !results.recipes.length) {
         try {
             const res = await fetch('/v1/cook/suggest', {
@@ -2448,7 +3086,7 @@ window.fetchFridgeRecipes = async function(customPrompt) {
                     cuisine: selectedCuisine,
                     spice_level: selectedSpiceLevel,
                     diet_preference: 'omnivore',
-                    apiKey: apiKey,
+                    apiKey: apiKey || undefined,
                     prompt: userPrompt
                 })
             });
@@ -2462,6 +3100,7 @@ window.fetchFridgeRecipes = async function(customPrompt) {
     }
 
     if (timerInterval) clearInterval(timerInterval);
+    window._activeRecipeTimerInterval = null;
 
     if (results && ((results.recipes && results.recipes.length) || results.ai_recipes)) {
         recipeResults = results;
@@ -2652,7 +3291,8 @@ function computeClientFoodAnalysis(rawQuery) {
         fiber_g: fiber,
         micronutrients: ["Essential Minerals", "Vitamins A, B-Complex, C", "Bioavailable Electrolytes"],
         health_score: score,
-        analysis_notes: notes
+        is_estimated: true,
+        analysis_notes: `[Local Estimate] ${notes} Actual nutrition varies by preparation and portion size.`
     };
 }
 
@@ -2697,12 +3337,12 @@ function renderRecipeList(data) {
         <div class="flex flex-wrap items-center justify-between gap-3 p-4 glass-card rounded-xl border border-cyan/30 mb-6">
             <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-xs text-dim uppercase font-mono tracking-wider">${_t('nutrition.activeResults', 'ACTIVE RESULTS')}:</span>
-                <span class="badge badge-cyan text-xs font-bold uppercase">${data.cuisine || selectedCuisine} ${_t('nutrition.cuisine', 'CUISINE')}</span>
-                <span class="badge badge-yellow text-xs font-bold uppercase">${data.spice_level || selectedSpiceLevel} ${_t('nutrition.spice', 'SPICE')}</span>
-                ${data.source === 'gemini' || allRecipes.some(r => r.is_ai) ? `<span class="badge badge-cyan text-xs font-mono font-bold">✨ LIVE GEMINI AI (${data.model || 'gemini-3.5-flash'})</span>` : ''}
+                <span class="badge badge-cyan text-xs font-bold uppercase">${escapeHtml(data.cuisine || selectedCuisine)} ${_t('nutrition.cuisine', 'CUISINE')}</span>
+                <span class="badge badge-yellow text-xs font-bold uppercase">${escapeHtml(data.spice_level || selectedSpiceLevel)} ${_t('nutrition.spice', 'SPICE')}</span>
+                ${data.source === 'gemini' || allRecipes.some(r => r.is_ai) ? `<span class="badge badge-cyan text-xs font-mono font-bold">✨ LIVE GEMINI AI (${escapeHtml(data.model || 'gemini-2.5-flash')})</span>` : ''}
                 <span class="text-xs text-dim font-mono">• ${allRecipes.length} ${_t('nutrition.customRecipesAvailable', 'Custom Recipes Available')}</span>
             </div>
-            ${data.prompt ? `<div class="w-full text-xs text-yellow font-mono mt-1">Chef Luna Focus: "${data.prompt}"</div>` : ''}
+            ${data.prompt ? `<div class="w-full text-xs text-yellow font-mono mt-1">Chef Luna Focus: "${escapeHtml(data.prompt)}"</div>` : ''}
             <span class="text-xs text-cyan font-semibold flex items-center gap-1.5 cursor-pointer" onclick="window.scrollTo({top:0, behavior:'smooth'})">
                 <span>💡</span> ${_t('nutrition.inspectGuide', 'Click any card to inspect full cooking guide')}
             </span>
@@ -2721,44 +3361,44 @@ function renderRecipeList(data) {
                 const isAi = !!r.is_ai;
 
                 return `
-                    <div onclick="openRecipeDetailModal(${idx})" 
-                        class="glass-card p-5 rounded-xl flex flex-col justify-between recipe-clickable-card border ${isAi ? 'border-cyan/40 bg-gradient-to-b from-cyan/5 to-black/60 shadow-lg shadow-cyan/5' : 'border-white/10 hover:border-cyan/30'}">
+                    <div role="button" tabindex="0" onclick="openRecipeDetailModal(${idx})" 
+                        class="glass-card p-5 rounded-xl flex flex-col justify-between recipe-clickable-card border ${isAi ? 'border-cyan/40 bg-gradient-to-b from-cyan/5 to-black/60 shadow-lg shadow-cyan/5' : 'border-[var(--border-subtle)] hover:border-cyan/30'}">
                         <div>
                             <!-- Top Tags -->
                             <div class="flex items-center justify-between gap-2 mb-3">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     ${isAi ? `<span class="badge badge-cyan text-[10px] font-bold uppercase tracking-wider">✨ LIVE GEMINI AI</span>` : ''}
                                     <span class="badge ${r.cuisine === 'Indian' ? 'badge-yellow' : 'badge-cyan'} text-[10px] font-bold uppercase">
-                                        ${r.cuisine || 'Continental'}
+                                        ${escapeHtml(r.cuisine || 'Continental')}
                                     </span>
                                     <span class="text-[10px] text-yellow font-mono font-bold">
-                                        ${r.spice_level || 'Medium'}
+                                        ${escapeHtml(r.spice_level || 'Medium')}
                                     </span>
                                 </div>
                                 <span class="text-[11px] font-mono text-dim whitespace-nowrap">
-                                    ⏱ ${totalMins}m
+                                    ⏱ ${escapeHtml(totalMins)}m
                                 </span>
                             </div>
 
                             <!-- Dish Name -->
                             <h4 class="text-base font-bold text-white mb-2 leading-snug hover:text-cyan transition-colors">
-                                ${title}
+                                ${escapeHtml(title)}
                             </h4>
 
                             <!-- Summary -->
                             <p class="text-[11px] text-dim mb-3 line-clamp-2 leading-relaxed">
-                                ${r.summary || 'Authentic regional preparation balancing rich flavor profiles and complete bio-availability.'}
+                                ${escapeHtml(r.summary || 'Authentic regional preparation balancing rich flavor profiles and complete bio-availability.')}
                             </p>
 
                             <!-- Nutritional Pill -->
                             <div class="bg-black/50 p-2.5 rounded-lg border border-white/5 mb-4 flex items-center justify-between text-xs">
-                                <span class="font-bold text-yellow">${kcal} kcal</span>
-                                <span class="text-[11px] text-dim font-mono">P:${protein}g • C:${carbs}g • F:${fat}g</span>
+                                <span class="font-bold text-yellow">${escapeHtml(kcal)} kcal</span>
+                                <span class="text-[11px] text-dim font-mono">P:${escapeHtml(protein)}g • C:${escapeHtml(carbs)}g • F:${escapeHtml(fat)}g</span>
                             </div>
 
                             <!-- Ingredients Preview -->
                             <div class="text-[11px] text-dim mb-4 line-clamp-2">
-                                <span class="text-white font-semibold">${_t('nutrition.keyItems', 'Key items')}:</span> ${(r.ingredients_needed || r.ingredients_used || []).slice(0, 4).join(', ')}
+                                <span class="text-white font-semibold">${_t('nutrition.keyItems', 'Key items')}:</span> ${escapeHtml((r.ingredients_needed || r.ingredients_used || []).slice(0, 4).join(', '))}
                             </div>
                         </div>
 
@@ -2768,7 +3408,7 @@ function renderRecipeList(data) {
                                 class="btn-primary w-full py-2 text-xs font-bold uppercase text-black flex items-center justify-center gap-1.5 shadow-md shadow-cyan/15">
                                 <span>👨‍🍳</span> ${_t('nutrition.viewCookingSteps', 'View Cooking Steps')} (${stepsCount})
                             </button>
-                            <button type="button" onclick="event.stopPropagation(); logRecipeDirectly('${title.replace(/'/g, "\\'")}', ${kcal}, ${protein}, ${carbs}, ${fat})" 
+                            <button type="button" onclick="event.stopPropagation(); logRecipeByIndex(${idx})" 
                                 class="btn-secondary w-full py-1.5 text-[11px] font-bold uppercase text-yellow hover:text-white">
                                 + ${_t('nutrition.logTodayTracker', 'Log To Today\'s Tracker')}
                             </button>
@@ -2820,10 +3460,10 @@ window.openRecipeDetailModal = function(idx) {
         <!-- Title & Overview -->
         <div>
             <h2 id="recipe-modal-title" class="text-2xl font-display font-bold text-white mb-2 leading-tight">
-                ${title}
+                ${escapeHtml(title)}
             </h2>
             <p class="text-xs text-dim leading-relaxed mb-5">
-                ${r.summary || 'A master-crafted continental recipe calibrated for authentic regional flavor, optimal cellular bioavailability, and macronutrient balance.'}
+                ${escapeHtml(r.summary || 'A master-crafted continental recipe calibrated for authentic regional flavor, optimal cellular bioavailability, and macronutrient balance.')}
             </p>
         </div>
 
@@ -2889,7 +3529,7 @@ window.openRecipeDetailModal = function(idx) {
                     <label class="flex items-center gap-3 p-2.5 rounded-lg bg-black/40 border border-white/5 hover:border-white/20 cursor-pointer transition-all">
                         <input type="checkbox" class="w-4 h-4 accent-cyan cursor-pointer rounded" 
                             onchange="this.nextElementSibling.classList.toggle('line-through'); this.nextElementSibling.classList.toggle('opacity-50');">
-                        <span class="text-xs text-secondary leading-normal select-none transition-all">${ing}</span>
+                        <span class="text-xs text-secondary leading-normal select-none transition-all">${escapeHtml(ing)}</span>
                     </label>
                 `).join('')}
             </div>
@@ -2907,7 +3547,7 @@ window.openRecipeDetailModal = function(idx) {
                             ${_t('nutrition.step', 'STEP')} ${(sIdx + 1).toString().padStart(2, '0')}
                         </span>
                         <p class="text-xs text-secondary leading-relaxed pt-0.5">
-                            ${step}
+                            ${escapeHtml(step)}
                         </p>
                     </div>
                 `).join('')}
@@ -2921,7 +3561,7 @@ window.openRecipeDetailModal = function(idx) {
                 <div>
                     <span class="text-xs font-bold text-cyan uppercase tracking-wider block mb-1">${_t('nutrition.chefSecret', 'Chef\'s Secret Technique')}</span>
                     <p class="text-xs text-secondary italic leading-relaxed">
-                        ${r.chef_tips}
+                        ${escapeHtml(r.chef_tips)}
                     </p>
                 </div>
             </div>
@@ -2929,7 +3569,7 @@ window.openRecipeDetailModal = function(idx) {
 
         <!-- Action Footer -->
         <div class="pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-3">
-            <button type="button" onclick="logRecipeDirectly('${title.replace(/'/g, "\\'")}', ${kcal}, ${protein}, ${carbs}, ${fat}); closeRecipeDetailModal();" 
+            <button type="button" onclick="logRecipeByIndex(${idx}); closeRecipeDetailModal();" 
                 class="btn-primary flex-1 py-3 text-xs font-bold uppercase text-black tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-cyan/20">
                 <span>⚡</span> + ${_t('nutrition.logThisDish', 'Log This Dish to Today\'s Meals')}
             </button>
@@ -2950,6 +3590,17 @@ window.closeRecipeDetailModal = function() {
         modal.classList.add('hidden');
         modal.setAttribute('aria-hidden', 'true');
     }
+};
+
+window.logRecipeByIndex = function(idx) {
+    const r = window._loadedRecipes && window._loadedRecipes[idx];
+    if (!r) return;
+    const title = r.recipe_name || r.name || 'Recipe';
+    const kcal = r.calories_per_serving || r.calories || 420;
+    const protein = r.protein_per_serving_g || r.protein_g || 22;
+    const carbs = r.carbs_per_serving_g || r.carbs_g || 48;
+    const fat = r.fat_per_serving_g || r.fat_g || 14;
+    window.logRecipeDirectly(title, kcal, protein, carbs, fat);
 };
 
 window.logRecipeDirectly = function(recipeName, kcal = 450, p = 22, c = 55, f = 14) {
@@ -2976,17 +3627,20 @@ window.addEventListener('keydown', function(e) {
 });
 
 // ── Toast Utility ────────────────────────────────────────────────
-function showToast(msg) {
-    let t = document.getElementById('nutrition-toast');
-    if (!t) {
-        t = document.createElement('div');
-        t.id = 'nutrition-toast';
-        t.className = 'fixed bottom-6 right-6 bg-black/90 text-white px-5 py-3 rounded-xl border border-cyan text-xs font-bold z-50 transition-all duration-300 transform translate-y-12 opacity-0 shadow-2xl flex items-center gap-2';
-        document.body.appendChild(t);
-    }
-    t.innerHTML = `<span class="text-cyan">⚡</span> ${msg}`;
-    t.classList.remove('translate-y-12', 'opacity-0');
-    setTimeout(() => {
-        t.classList.add('translate-y-12', 'opacity-0');
-    }, 2800);
-}
+var showToast = (typeof window !== 'undefined' && typeof window.showToast === 'function')
+    ? window.showToast
+    : function(msg) {
+        if (typeof document === 'undefined' || !document.body) return;
+        let t = document.getElementById('nutrition-toast');
+        if (!t) {
+            t = document.createElement('div');
+            t.id = 'nutrition-toast';
+            t.className = 'fixed bottom-6 right-6 bg-[var(--bg-elevated)] text-[var(--text-primary)] px-5 py-3 rounded-xl border border-cyan text-xs font-bold z-50 transition-all duration-300 transform translate-y-12 opacity-0 pointer-events-none shadow-2xl flex items-center gap-2';
+            document.body.appendChild(t);
+        }
+        t.innerHTML = `<span class="text-cyan">⚡</span> ${escapeHtml(msg)}`;
+        t.classList.remove('translate-y-12', 'opacity-0');
+        setTimeout(() => {
+            t.classList.add('translate-y-12', 'opacity-0');
+        }, 2800);
+    };

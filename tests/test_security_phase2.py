@@ -19,6 +19,7 @@ def client():
     import os
     os.environ["TESTING"] = "1"
     os.environ["JWT_SECRET_KEY"] = "ph2-test-jwt-secret-32chars-minimum!!"
+    os.environ["GEMINI_API_KEY"] = ""
     # Force re-import to pick up any code changes
     import importlib
     import sys

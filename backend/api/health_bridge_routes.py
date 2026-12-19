@@ -11,6 +11,7 @@ import base64
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
@@ -340,6 +341,22 @@ def get_sync_history(
 MAX_BATCH_RECORDS = 500
 
 
+MAX_GZIP_DECOMPRESSED_BYTES = 2 * 1024 * 1024
+
+
+def _decompress_gzip_bounded(raw_bytes: bytes, max_bytes: int = MAX_GZIP_DECOMPRESSED_BYTES) -> bytes:
+    """Decompress gzip body up to max_bytes, raising 413 on expansion overflow."""
+    buf = io.BytesIO(raw_bytes)
+    with gzip.GzipFile(fileobj=buf, mode="rb") as gz:
+        decompressed = gz.read(max_bytes + 1)
+    if len(decompressed) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Decompressed batch payload exceeds maximum limit of {max_bytes} bytes.",
+        )
+    return decompressed
+
+
 @router.post("/sync/batches")
 async def upload_sync_batch(
     request: Request,
@@ -350,7 +367,9 @@ async def upload_sync_batch(
     raw_bytes = await request.body()
     if request.headers.get("content-encoding", "").lower().strip() == "gzip":
         try:
-            raw_bytes = gzip.decompress(raw_bytes)
+            raw_bytes = _decompress_gzip_bounded(raw_bytes)
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Invalid gzip payload.") from exc
 

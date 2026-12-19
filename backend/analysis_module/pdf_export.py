@@ -17,6 +17,29 @@ def _safe_text(text: str, max_len: int = 500) -> str:
     return cleaned[:max_len] if cleaned.strip() else " "
 
 
+def iter_meal_slots(meals: Any, limit: int = 4) -> list[tuple[str, str]]:
+    """Normalize dict or list-based meal entries into (slot, description) pairs."""
+    if not meals:
+        return []
+    pairs: list[tuple[str, str]] = []
+    if isinstance(meals, dict):
+        for slot, item in list(meals.items())[:limit]:
+            label = item.get("name") or item.get("title") or str(item) if isinstance(item, dict) else str(item)
+            pairs.append((str(slot), str(label)))
+    elif isinstance(meals, list):
+        for idx, item in enumerate(meals[:limit], start=1):
+            if isinstance(item, dict):
+                slot = item.get("slot") or item.get("meal_type") or f"Meal {idx}"
+                label = item.get("title") or item.get("name") or str(item)
+                kcal = item.get("kcal")
+                if kcal is not None and f"{kcal}" not in str(label):
+                    label = f"{label} ({kcal} kcal)"
+                pairs.append((str(slot), str(label)))
+            else:
+                pairs.append((f"Meal {idx}", str(item)))
+    return pairs
+
+
 def _section_lines(report: Dict[str, Any]) -> List[str]:
     lines: List[str] = []
     nutrition = report.get("nutrition_analysis") or {}
@@ -38,13 +61,9 @@ def _section_lines(report: Dict[str, Any]) -> List[str]:
         lines.append("7-DAY MEAL PLAN")
         for day in days[:7]:
             name = day.get("day", "Day")
-            meals = day.get("meals") or {}
             lines.append(f"  {name}:")
-            for slot, item in list(meals.items())[:4]:
-                if isinstance(item, dict):
-                    lines.append(f"    {slot}: {item.get('name', str(item))}")
-                else:
-                    lines.append(f"    {slot}: {item}")
+            for slot, item_label in iter_meal_slots(day.get("meals"), limit=4):
+                lines.append(f"    {slot}: {item_label}")
         lines.append("")
 
     pose = report.get("pose_analysis") or {}

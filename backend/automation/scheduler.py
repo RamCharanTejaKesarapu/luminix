@@ -473,7 +473,7 @@ def run_security_monitoring_sweep(window_hours: int = 24) -> Dict[str, Any]:
         )
         export_events = (
             s.query(HealthAuditEvent)
-            .filter(HealthAuditEvent.event_type == "data_exported", HealthAuditEvent.created_at >= cutoff)
+            .filter(HealthAuditEvent.event_type.in_(["export", "data_exported"]), HealthAuditEvent.created_at >= cutoff)
             .count()
         )
 

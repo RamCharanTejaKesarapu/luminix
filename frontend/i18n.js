@@ -452,7 +452,7 @@ const DEFAULT_EN_TRANSLATIONS = {
     "lunaLabel": "Luna AI",
     "thinking": "Luna AI is synthesizing response with Google Gemini...",
     "clinicalExport": "CLINICAL EXPORT",
-    "pdfEngine": "PDF ENGINE v4.2",
+    "pdfEngine": "PDF ENGINE v4.3",
     "automatedReport": "Automated Biometric Report",
     "reportDescription": "Compiles posture kinematics, BMI/BMR, wearable telemetry, and custom nutrition plans into an engineering-grade PDF document.",
     "downloadReport": "DOWNLOAD PDF REPORT ↓",
@@ -492,7 +492,7 @@ const DEFAULT_EN_TRANSLATIONS = {
     "syncRealTelemetry": "SYNC REAL TELEMETRY",
     "watchTelemetryTriggered": "⌚ WATCH TELEMETRY TRIGGERED",
     "kyotoSpringRelease": "KYOTO SPRING RELEASE",
-    "releaseDescription": "60 FPS Camera Biomechanics & Adaptive Discrete State Counter v4.2 Active.",
+    "releaseDescription": "60 FPS Camera Biomechanics & Adaptive Discrete State Counter v4.3 Active.",
     "launchVision": "LAUNCH VISION →",
     "cookieTitle": "BIOMETRIC SOVEREIGNTY & COOKIES",
     "cookieBody": "We enforce zero camera uploads and local WebAssembly telemetry. We use strictly essential cookies for secure token sessions and optional client telemetry to optimize frame smoothness.",
@@ -704,6 +704,28 @@ const DEFAULT_EN_TRANSLATIONS = {
     "hold": "Hold",
     "relax": "Relax",
     "warrior": "Warrior II"
+  },
+  "nav": {
+    "system": "SYSTEM",
+    "livePose": "LIVE POSE",
+    "vision": "Vision",
+    "yoga": "YOGA",
+    "gym": "GYM",
+    "nutrition": "NUTRITION",
+    "food": "FOOD",
+    "metrics": "Metrics",
+    "luna": "Luna",
+    "lunaExport": "LUNA & EXPORT",
+    "connect": "CONNECT",
+    "sync": "Sync",
+    "controlCenter": "CONTROL",
+    "donate": "DONATE",
+    "supportHistory": "Donation History",
+    "about": "ABOUT",
+    "disciplineDirectory": "LUMINIX // DISCIPLINE DIRECTORY",
+    "lunaAIClinical": "Luna AI & Clinical Studio",
+    "connectWearables": "Connect with Lumi (Wearables)",
+    "aboutVision": "About Luminix & Vision"
   }
 };
 
@@ -759,8 +781,11 @@ function t(key, params) {
         value = _getNestedValue(_i18nState.translations['en'], key);
     }
 
-    // 3. Ultimate fallback — return the key itself (never expose undefined)
+    // 3. Explicit caller fallback string or readable key fallback
     if (value === undefined) {
+        if (typeof params === 'string' && params.trim().length > 0) {
+            return params;
+        }
         if (lang !== 'en') {
             console.warn(`[i18n] Missing translation: "${key}" for locale "${lang}"`);
         }
@@ -769,8 +794,8 @@ function t(key, params) {
         return lastPart.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim();
     }
 
-    // 4. Interpolation: replace {{param}} placeholders
-    if (params && typeof value === 'string') {
+    // 4. Interpolation: replace {{param}} placeholders when params is an object
+    if (params && typeof params === 'object' && typeof value === 'string') {
         return value.replace(/\{\{(\w+)\}\}/g, (_, k) => {
             return params[k] !== undefined ? String(params[k]) : `{{${k}}}`;
         });
@@ -1034,8 +1059,9 @@ async function setLanguage(langCode) {
         }));
     } catch (_) {}
 
-    // Re-render current view if nav function exists
-    if (window.currentView && window.nav) {
+    // Re-render current view only when no active camera stream is running
+    const hasActiveVideo = Array.from(document.querySelectorAll('video')).some(v => v && v.srcObject);
+    if (window.currentView && window.nav && !hasActiveVideo) {
         window.nav(window.currentView);
     }
 }
@@ -1257,7 +1283,7 @@ window.toggleLanguageSelector = function() {
     }
 };
 
-function _closeLanguageSelector() {
+function _closeLanguageSelector(restoreFocus = false) {
     const dropdown = document.getElementById('lang-selector-dropdown');
     const trigger = document.getElementById('lang-selector-trigger');
     if (dropdown) {
@@ -1266,6 +1292,9 @@ function _closeLanguageSelector() {
     }
     if (trigger) {
         trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) {
+            try { trigger.focus(); } catch (_) {}
+        }
     }
     _langSelectorOpen = false;
     document.removeEventListener('click', _closeLangSelectorOnOutsideClick);
@@ -1275,13 +1304,13 @@ function _closeLanguageSelector() {
 function _closeLangSelectorOnOutsideClick(e) {
     const container = document.getElementById('luminix-lang-selector');
     if (container && !container.contains(e.target)) {
-        _closeLanguageSelector();
+        _closeLanguageSelector(false);
     }
 }
 
 function _closeLangSelectorOnEsc(e) {
     if (e.key === 'Escape') {
-        _closeLanguageSelector();
+        _closeLanguageSelector(true);
     }
 }
 

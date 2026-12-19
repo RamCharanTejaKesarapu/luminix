@@ -110,7 +110,9 @@ def mock_oauth_user(provider: str) -> Dict[str, Any]:
 
 async def exchange_google_code(code: str) -> Tuple[Optional[Dict[str, Any]], str]:
     if not google_configured():
-        return mock_oauth_user("google"), ""
+        if os.getenv("ENVIRONMENT", "production").lower() in ("development", "dev") or os.getenv("TESTING") == "1":
+            return mock_oauth_user("google"), ""
+        return None, "Google OAuth is not configured on this server."
 
     payload = {
         "code": code,
@@ -162,7 +164,9 @@ async def exchange_google_code(code: str) -> Tuple[Optional[Dict[str, Any]], str
 
 async def exchange_github_code(code: str) -> Tuple[Optional[Dict[str, Any]], str]:
     if not github_configured():
-        return mock_oauth_user("github"), ""
+        if os.getenv("ENVIRONMENT", "production").lower() in ("development", "dev") or os.getenv("TESTING") == "1":
+            return mock_oauth_user("github"), ""
+        return None, "GitHub OAuth is not configured on this server."
 
     payload = {
         "client_id": os.getenv("GITHUB_CLIENT_ID", "").strip(),

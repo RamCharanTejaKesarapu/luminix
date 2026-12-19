@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#05070a">
 
     <!-- Canonical & Favicon -->
-    <link rel="canonical" href="http://localhost:8000/accessibility">
+    <link rel="canonical" href="https://luminixi.netlify.app/accessibility">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/favicon.ico">
 
@@ -33,7 +33,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,600;1,700&family=Fragment+Mono&family=Instrument+Serif:ital@1&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=4.3">
+    <link rel="stylesheet" href="/static/styles.css?v=6.4">
 
     <style>
         .legal-page-wrapper {
@@ -200,9 +200,16 @@
             text-align: center;
             width: 100%;
         }
+        .font-mono { font-family: var(--font-mono); }
+        .text-xs { font-size: 0.75rem; }
+        .mt-3 { margin-top: 0.75rem; }
+        .mb-3 { margin-bottom: 0.75rem; }
+        .text-dim-legal { color: var(--text-dim); }
+        .text-vermilion-legal { color: var(--vermilion); }
+        body.light-theme .covenant-highlight-box { background: rgba(214, 32, 25, 0.06); }
     </style>
 </head>
-<body class="bg-editor-bg text-editor-text antialiased">
+<body class="editorial-body">
     <div class="legal-page-wrapper">
         <header class="legal-header">
             <nav class="back-nav-bar" aria-label="Breadcrumb and quick navigation">
@@ -291,11 +298,11 @@
                 </p>
                 <div class="covenant-highlight-box mt-3 mb-3">
                     <strong>Accessibility Feedback & Support Contact:</strong><br>
-                    <span>Email: <code class="font-mono text-[var(--vermilion)]">accessibility@TODO_LEGAL_REVIEW.example</code></span><br>
-                    <span class="text-xs text-[var(--text-dim)] font-mono">[LEGAL REVIEW REQUIRED — PENDING PRODUCTION SUPPORT CONFIGURATION]</span><br>
+                    <span>Email: <a href="mailto:luno97802@gmail.com?subject=Luminix%20Accessibility%20Feedback" class="font-mono text-vermilion-legal" style="text-decoration:underline;">luno97802@gmail.com</a></span><br>
+                    <span class="text-xs text-dim-legal font-mono">Or use the in-app Contact Architect widget on <a href="/" style="color:var(--vermilion); text-decoration:underline;">luminixi.netlify.app</a>.</span><br>
                     <span>Standard Target Response Window: Within 5 business days</span>
                 </div>
-                <p class="text-xs text-[var(--text-dim)] font-mono">
+                <p class="text-xs text-dim-legal font-mono">
                     Please describe the specific page URL, assistive technology used (e.g. NVDA, VoiceOver, JAWS, keyboard-only), and the nature of the obstacle encountered.
                 </p>
             </section>
@@ -317,5 +324,11 @@
             </div>
         </footer>
     </div>
+    <script>
+        if (localStorage.getItem('luminix_theme') === 'light') {
+            document.documentElement.classList.add('light-theme');
+            document.body.classList.add('light-theme');
+        }
+    </script>
 </body>
 </html>

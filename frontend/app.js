@@ -104,6 +104,9 @@ let riskStart = 0;
 let livePoseSessionStart = 0;
 let livePoseSessionInterval = null;
 let alertCount = 0;
+let poseSessionFrames = 0;
+let poseSessionConfSum = 0;
+let poseSessionScoreSum = 0;
 let lastFrameTime = performance.now();
 let frameCount = 0;
 let currentFps = 60;
@@ -144,6 +147,8 @@ window.nav = function(view) {
     if (currentView === 'live-pose') stopPoseEngine();
     if (currentView === 'gym' && window.stopGym) window.stopGym();
     if (currentView === 'yoga' && window.stopYoga) window.stopYoga();
+    if (currentView === 'connect' && window.stopWearableHub) window.stopWearableHub();
+    if ((currentView === 'food-tracker' || currentView === 'bmi') && window.stopNutrition) window.stopNutrition();
 
     currentView = view;
     window.currentView = view;
@@ -191,7 +196,10 @@ window.nav = function(view) {
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) {
-        canonicalEl.href = view === 'dashboard' ? 'http://localhost:8000/' : `http://localhost:8000/#${view}`;
+        const origin = (window.location?.origin && window.location.origin.startsWith('http') && !window.location.hostname.includes('localhost'))
+            ? window.location.origin
+            : 'https://luminixi.netlify.app';
+        canonicalEl.href = view === 'dashboard' ? `${origin}/` : `${origin}/#${view}`;
     }
 
     // Telemetry tracking
@@ -215,15 +223,21 @@ window.nav = function(view) {
     // Scroll to top on navigation
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // Update active nav button states across Desktop, Mobile Bottom Bar & Mobile Drawer
+    // Clear stale DOM before updating nav states (prevents leaking listeners if needed)
     document.querySelectorAll('#nav-menu .nav-btn').forEach(btn => {
-        btn.classList.toggle('nav-active', btn.dataset.view === view);
+        const active = btn.dataset.view === view;
+        btn.classList.toggle('nav-active', active);
+        btn.setAttribute('aria-current', active ? 'page' : 'false');
     });
     document.querySelectorAll('.mobile-bottom-nav button').forEach(btn => {
-        btn.classList.toggle('mob-active', btn.dataset.mob === view);
+        const active = btn.dataset.mob === view;
+        btn.classList.toggle('mob-active', active);
+        btn.setAttribute('aria-current', active ? 'page' : 'false');
     });
     document.querySelectorAll('.drawer-nav-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.mobDrawer === view);
+        const active = btn.dataset.mobDrawer === view;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-current', active ? 'page' : 'false');
     });
 
     const container = document.createElement('div');
@@ -313,15 +327,40 @@ window.closeMobileMenu = function() {
     document.body.style.overflow = '';
 };
 
-// Global Hotkeys: Close modals & drawers on ESC
+// Global Hotkeys: Close modals & drawers on ESC; open keyboard-activated interactive cards
 window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        window.openSearchModal?.();
+        return;
+    }
+    const activeEl = document.activeElement;
+    const isTyping = activeEl && (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName) ||
+        activeEl.isContentEditable
+    );
+    if (e.key === '/' && !isTyping) {
+        e.preventDefault();
+        window.openSearchModal?.();
+        return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && activeEl && !isTyping) {
+        const roleBtn = activeEl.closest?.('[role="button"][tabindex="0"]');
+        if (roleBtn && !['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA'].includes(roleBtn.tagName)) {
+            e.preventDefault();
+            roleBtn.click();
+            return;
+        }
+    }
     if (e.key === 'Escape') {
         window.closeMobileMenu?.();
         window.closeCreatorModal?.();
+        window.closeUserProfileModal?.();
         window.closeSearchModal?.();
         window.closeContactModal?.();
         window.closeShareModal?.();
         window.closeCookieSettings?.();
+        window.closeClinicalReportPreview?.();
         window.resolveConfirmModal?.(false);
     }
 });
@@ -347,11 +386,18 @@ window.showToast = function(message, type = 'info', duration = 4000) {
         'info': 'Telemetry'
     };
 
+    const escapeHtml = (str) => {
+        if (str === null || str === undefined) return '';
+        const span = document.createElement('span');
+        span.textContent = String(str);
+        return span.innerHTML;
+    };
+
     toast.innerHTML = `
         <div class="toast-icon">${iconMap[type] || 'ℹ️'}</div>
         <div class="toast-content">
             <div class="toast-title">${titleMap[type] || 'Notice'}</div>
-            <div class="toast-message">${message}</div>
+            <div class="toast-message">${escapeHtml(message)}</div>
         </div>
         <button class="toast-close" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
     `;
@@ -437,6 +483,16 @@ function updateThemeUI(theme) {
 }
 
 /* ── Announcement Banner Controller ────────────────────────────────────────── */
+function _syncBannerHeightVar() {
+    const banner = document.getElementById('announcement-banner');
+    if (!banner || banner.classList.contains('banner-hidden')) {
+        document.documentElement.style.setProperty('--announcement-h', '0px');
+        return;
+    }
+    const h = banner.offsetHeight || 34;
+    document.documentElement.style.setProperty('--announcement-h', `${h}px`);
+}
+
 window.initBanner = function() {
     const dismissed = sessionStorage.getItem('luminix_banner_dismissed') === 'true';
     const banner = document.getElementById('announcement-banner');
@@ -444,9 +500,20 @@ window.initBanner = function() {
     if (dismissed) {
         banner.classList.add('banner-hidden');
         document.body.classList.add('banner-dismissed');
+        document.documentElement.style.setProperty('--announcement-h', '0px');
     } else {
         banner.classList.remove('banner-hidden');
         document.body.classList.remove('banner-dismissed');
+        requestAnimationFrame(_syncBannerHeightVar);
+        if (!window._bannerResizeBound) {
+            window._bannerResizeBound = true;
+            if (typeof ResizeObserver === 'function') {
+                const ro = new ResizeObserver(() => _syncBannerHeightVar());
+                ro.observe(banner);
+            } else {
+                window.addEventListener('resize', _syncBannerHeightVar, { passive: true });
+            }
+        }
     }
 };
 
@@ -454,6 +521,7 @@ window.dismissBanner = function() {
     const banner = document.getElementById('announcement-banner');
     if (banner) banner.classList.add('banner-hidden');
     document.body.classList.add('banner-dismissed');
+    document.documentElement.style.setProperty('--announcement-h', '0px');
     sessionStorage.setItem('luminix_banner_dismissed', 'true');
 };
 
@@ -790,20 +858,28 @@ window.openSearchModal = function() {
     const modal = document.getElementById('site-search-modal');
     const input = document.getElementById('site-search-input');
     if (!modal || !input) return;
-    modal.classList.remove('hidden');
-    modal.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
+    if (window.LuminixModal?.open) {
+        window.LuminixModal.open(modal, input);
+    } else {
+        modal.classList.remove('hidden');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        setTimeout(() => input.focus(), 60);
+    }
     input.value = '';
     window.handleSearchInput('');
-    setTimeout(() => input.focus(), 60);
 };
 
 window.closeSearchModal = function() {
     const modal = document.getElementById('site-search-modal');
     if (!modal) return;
-    modal.classList.add('hidden');
-    modal.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
+    if (window.LuminixModal?.close) {
+        window.LuminixModal.close(modal);
+    } else {
+        modal.classList.add('hidden');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+    }
 };
 
 window.clearSearch = function() {
@@ -852,11 +928,11 @@ window.handleSearchInput = function(query) {
     }
 
     container.innerHTML = currentSearchResults.map((item, idx) => `
-        <div class="search-result-item ${idx === 0 ? 'active' : ''}" data-index="${idx}" onclick="window.executeSearchResult(${idx})">
+        <div class="search-result-item ${idx === 0 ? 'active' : ''}" role="button" tabindex="0" data-index="${idx}" onclick="window.executeSearchResult(${idx})">
             <div class="search-result-main">
-                <span class="search-result-category">${item.category}</span>
-                <div class="search-result-title">${item.title}</div>
-                <div class="search-result-desc">${item.desc}</div>
+                <span class="search-result-category">${escapeHtml(item.category)}</span>
+                <div class="search-result-title">${escapeHtml(item.title)}</div>
+                <div class="search-result-desc">${escapeHtml(item.desc)}</div>
             </div>
             <div class="search-result-action">
                 <kbd class="search-kbd">↵</kbd>
@@ -906,20 +982,7 @@ window.executeSearchResult = function(idx) {
     }
 };
 
-// Global Hotkeys for Search (⌘K / Ctrl+K / slash)
-window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        window.openSearchModal();
-    } else if (e.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
-        e.preventDefault();
-        window.openSearchModal();
-    } else if (e.key === 'Escape') {
-        window.closeSearchModal();
-        window.closeContactModal();
-        window.resolveConfirmModal(false);
-    }
-});
+// Keyboard hotkeys are handled by the consolidated global listener above.
 
 /* ── Universal Copy to Clipboard Helper ────────────────────────────────────── */
 window.copyToClipboard = async function(text, triggerEl) {
@@ -994,27 +1057,48 @@ window.handleFloatingContactSubmit = async function(e) {
         return;
     }
 
+    const origHtml = btn ? btn.innerHTML : 'TRANSMIT MESSAGE →';
     if (btn) {
         btn.disabled = true;
         btn.classList.add('btn-loading');
-        btn.innerHTML = `<span class="btn-spinner"></span> ENCRYPTING & TRANSMITTING…`;
+        btn.innerHTML = `<span class="btn-spinner"></span> TRANSMITTING…`;
     }
 
     const utmData = window.getUTMData();
-    console.log('[Direct Contact Ingestion]:', { name, email, type, message, utmData, timestamp: new Date().toISOString() });
-
-    // Simulate reliable dispatch
-    await new Promise(r => setTimeout(r, 900));
-
-    if (btn) {
-        btn.disabled = false;
-        btn.classList.remove('btn-loading');
-        btn.innerHTML = `TRANSMIT MESSAGE →`;
+    try {
+        const res = await fetch('https://formsubmit.co/ajax/luno97802@gmail.com', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({
+                _subject: `Luminix Contact [${type || 'General'}] — ${name}`,
+                _replyto: email,
+                name,
+                email,
+                inquiry_type: type || 'general',
+                message,
+                utm_source: utmData?.utm_source || 'direct',
+                submitted_at: new Date().toISOString()
+            })
+        });
+        if (!res.ok) {
+            throw new Error(`Relay returned HTTP ${res.status}`);
+        }
+        window.showSuccess(`Message transmitted to Luno. Check ${email} for follow-up.`);
+        e.target.reset();
+        window.closeContactModal();
+    } catch (err) {
+        console.warn('[Contact Dispatch Error]:', err);
+        const sub = encodeURIComponent(`Luminix Contact [${type || 'General'}] — ${name}`);
+        const body = encodeURIComponent(`${message}\n\nFrom: ${name} (${email})`);
+        window.showError('Direct relay unreachable. Opening your default mail composer instead.');
+        window.open(`mailto:luno97802@gmail.com?subject=${sub}&body=${body}`, '_blank', 'noopener,noreferrer');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('btn-loading');
+            btn.innerHTML = origHtml;
+        }
     }
-
-    window.showSuccess(`Thank you ${name}. Your message has been routed to Luno.`);
-    e.target.reset();
-    window.closeContactModal();
 };
 
 /* ── Expandable FAQ Accordion Controller ───────────────────────────────────── */
@@ -1022,9 +1106,24 @@ window.toggleFaq = function(id) {
     const item = document.getElementById(`faq-item-${id}`);
     if (!item) return;
     const isOpen = item.classList.contains('open');
-    // Close other FAQs for clean single-expand accordion
-    item.classList.toggle('open', !isOpen);
+    const nextOpen = !isOpen;
+    item.classList.toggle('open', nextOpen);
+    const btn = item.querySelector('.faq-question');
+    if (btn) btn.setAttribute('aria-expanded', String(nextOpen));
 };
+
+function _resolveInitialHashView() {
+    const rawHash = (window.location?.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+    if (!rawHash) return null;
+    const aliases = { nutrition: 'bmi', 'health-bridge': 'connect', wearables: 'connect', automation: 'control-center' };
+    const candidate = aliases[rawHash] || rawHash;
+    const allowed = new Set([
+        'dashboard', 'live-pose', 'gym', 'yoga', 'bmi', 'food-tracker', 'luna',
+        'connect', 'control-center', 'support-creator', 'support-history',
+        'export', 'privacy', 'terms', 'accessibility'
+    ]);
+    return allowed.has(candidate) ? candidate : null;
+}
 
 // ── App Init ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
@@ -1045,10 +1144,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.updateUserProfileUI?.();
 
     const initPath = (window.location && window.location.pathname) || '/';
+    const hashView = _resolveInitialHashView();
     if (window.luminixAuth?.isAuthenticated()) {
         document.getElementById('app-shell')?.classList.remove('auth-locked');
         if (initPath === '/support-creator') nav('support-creator');
         else if (initPath === '/support-history') nav('support-history');
+        else if (hashView) nav(hashView);
         else nav('dashboard');
 
         // Personalize Your Sanctuary filling modal: check after login/dashboard initialization
@@ -1057,10 +1158,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 1200);
     } else if (initPath === '/support-creator') {
         nav('support-creator');
+    } else if (hashView && ['support-creator', 'privacy', 'terms', 'accessibility'].includes(hashView)) {
+        nav(hashView);
     } else {
         window.renderAuthView?.();
         // NEVER prompt personalization onboarding while on unauthenticated login page
     }
+
+    window.addEventListener('hashchange', () => {
+        const nextHash = _resolveInitialHashView();
+        if (nextHash && nextHash !== window.currentView) {
+            nav(nextHash);
+        }
+    });
 });
 
 // ══════════════════════════════════════════════════════════════════
@@ -1077,7 +1187,7 @@ async function renderDashboard(container) {
         if (g?.categories) gymCount = g.categories.length;
     } catch (_) {}
 
-    const _t = typeof t === 'function' ? t : (k) => k;
+    const _t = typeof t === 'function' ? t : (k, p) => (typeof p === 'string' ? p : k);
     container.innerHTML = `
         <!-- ── CHAPTER 00: THE HIDDEN GATE (HERO) ── -->
         <section class="hero" id="hero" data-cam="0">
@@ -1092,13 +1202,13 @@ async function renderDashboard(container) {
                     ${_t('dashboard.heroSub')}
                 </p>
                 <div class="hero-actions-bar">
-                    <button onclick="nav('live-pose')" class="btn-editorial-primary" aria-label="Launch 60 FPS Live Camera Pose Detection">
+                    <button type="button" onclick="nav('live-pose')" class="btn-editorial-primary" aria-label="Launch 60 FPS Live Camera Pose Detection">
                         ${_t('dashboard.launchVision')}
                     </button>
-                    <button onclick="nav('gym')" class="btn-editorial-secondary" aria-label="Open Adaptive Gym Rep Counter">
+                    <button type="button" onclick="nav('gym')" class="btn-editorial-secondary" aria-label="Open Adaptive Gym Rep Counter">
                         ${_t('dashboard.startWorkout')}
                     </button>
-                    <button onclick="scrollToSanctuary()" class="btn-editorial-secondary" aria-label="Explore Sanctuary Systems">
+                    <button type="button" onclick="scrollToSanctuary()" class="btn-editorial-secondary" aria-label="Explore Sanctuary Systems">
                         ${_t('common.exploreSanctuary')}
                     </button>
                 </div>
@@ -1112,28 +1222,28 @@ async function renderDashboard(container) {
                     <span class="track"><i></i></span>
                 </div>
                 <div class="chapters" id="chips">
-                    <div class="chip" onclick="nav('live-pose')">
+                    <div class="chip" role="button" tabindex="0" onclick="nav('live-pose')" aria-label="01 Thresholds: Launch Live Pose Engine">
                         <span class="num">01</span>
                         <span class="tx">
                             <b>${_t('dashboard.thresholds')}</b>
                             <p>${_t('dashboard.thresholdsDesc')}</p>
                         </span>
                     </div>
-                    <div class="chip" onclick="nav('gym')">
+                    <div class="chip" role="button" tabindex="0" onclick="nav('gym')" aria-label="02 Still Gardens: Open Adaptive Gym">
                         <span class="num">02</span>
                         <span class="tx">
                             <b>${_t('dashboard.stillGardens')}</b>
                             <p>${_t('dashboard.stillGardensDesc')}</p>
                         </span>
                     </div>
-                    <div class="chip" onclick="nav('yoga')">
+                    <div class="chip" role="button" tabindex="0" onclick="nav('yoga')" aria-label="03 Sacred Craft: Open 17 Yoga Asanas">
                         <span class="num">03</span>
                         <span class="tx">
                             <b>${_t('dashboard.sacredCraft')}</b>
                             <p>${_t('dashboard.sacredCraftDesc', { count: yogaCount })}</p>
                         </span>
                     </div>
-                    <div class="chip" onclick="nav('bmi')">
+                    <div class="chip" role="button" tabindex="0" onclick="nav('bmi')" aria-label="04 Night Rituals: Open Metabolic Matrix">
                         <span class="num">04</span>
                         <span class="tx">
                             <b>${_t('dashboard.nightRituals')}</b>
@@ -1144,11 +1254,11 @@ async function renderDashboard(container) {
             </div>
 
             <!-- Floating Peek Window -->
-            <a class="peek" onclick="nav('live-pose')" aria-label="Preview: Sanmon Vision Camera">
+            <a class="peek" role="button" tabindex="0" onclick="nav('live-pose')" aria-label="Preview: Sanmon Vision Camera">
                 <span class="peek-fr">
-                    <img class="peek-fr-img" src="/assets/biomechanics/sanmon-eyes-preview.jpg" alt="Luminix Sanmon 60 FPS Biomechanical Pose Vision Preview" />
+                    <img class="peek-fr-img" src="/assets/biomechanics/sanmon-eyes-preview.jpg?v=2" alt="Luminix Sanmon 60 FPS Biomechanical Pose Vision Preview" />
                     <span class="peek-play">
-                        <svg viewBox="0 0 22 22" fill="none"><path d="M8 5.6 16.4 11 8 16.4z" fill="#dfe7e0"/></svg>
+                        <svg viewBox="0 0 22 22" fill="none" aria-hidden="true"><path d="M8 5.6 16.4 11 8 16.4z" fill="#dfe7e0"/></svg>
                     </span>
                 </span>
                 <span class="peek-cap">
@@ -1180,10 +1290,10 @@ async function renderDashboard(container) {
                     <p class="body">
                         ${_t('dashboard.sanmonBody')}
                     </p>
-                    <a class="arrowlink" onclick="nav('live-pose')">
+                    <a class="arrowlink" role="button" tabindex="0" onclick="nav('live-pose')">
                         <span>${_t('dashboard.sanmonCta')}</span>
-                        <span class="ar">
-                            <svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg>
+                        <span class="ar" aria-hidden="true">
+                            <svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="currentColor" stroke-width="1.3"/></svg>
                         </span>
                     </a>
                 </div>
@@ -1204,11 +1314,11 @@ async function renderDashboard(container) {
                 <span class="k jp">庭園 // ${_t('dashboard.gardensSubtitle')}</span>
             </div>
             <div class="cards" id="cards">
-                <article class="card" onclick="nav('gym')">
+                <article class="card" role="button" tabindex="0" onclick="nav('gym')" aria-label="Approach: Adaptive Gym Engine">
                     <div class="card-fr">
                         <img src="/assets/dashboard/pillar-gym-strength.jpg" alt="Approach - Adaptive Gym Strength & Compound Lift Telemetry" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
-                        <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
+                        <span class="card-ar" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow" style="--gx:80.2%; --gy:23.9%; --gr:22%; --gt:6.1s; --gt2:9.7s; --gc1:rgba(255,142,108,.50); --gc2:rgba(212,56,38,.24)"></i>
                         <div class="card-lab"><b>${_t('dashboard.cardApproach')}</b><span class="jp">参道</span></div>
                     </div>
@@ -1216,11 +1326,11 @@ async function renderDashboard(container) {
                     <p class="text-xs text-[#8f9a93] mt-2">${_t('dashboard.cardApproachDesc')}</p>
                 </article>
 
-                <article class="card" onclick="nav('yoga')">
+                <article class="card" role="button" tabindex="0" onclick="nav('yoga')" aria-label="Lanterns: 17 Sacred Yoga Asanas">
                     <div class="card-fr">
                         <img src="/assets/dashboard/pillar-yoga-equilibrium.jpg" alt="Lanterns - 17 Sacred Yoga Asanas & Equilibrium Alignment" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
-                        <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
+                        <span class="card-ar" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow glow--flame" style="--gx:70.5%; --gy:47.2%; --gr:14%; --gt:3.7s; --gt2:5.3s; --gc1:rgba(255,198,124,.62); --gc2:rgba(226,118,40,.30)"></i>
                         <div class="card-lab"><b>${_t('dashboard.cardLanterns')}</b><span class="jp">灯籠</span></div>
                     </div>
@@ -1228,11 +1338,11 @@ async function renderDashboard(container) {
                     <p class="text-xs text-[#8f9a93] mt-2">${_t('dashboard.cardLanternsDesc')}</p>
                 </article>
 
-                <article class="card" onclick="nav('bmi')">
+                <article class="card" role="button" tabindex="0" onclick="nav('bmi')" aria-label="Moonwater: Metabolic Matrix and Nutrition">
                     <div class="card-fr">
                         <img src="/assets/dashboard/pillar-nutrition-matrix.jpg" alt="Moonwater - Metabolic Matrix & Precision Nutrition" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center center; opacity:0.78; transition:transform 0.6s ease, opacity 0.6s ease;" />
                         <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(3,6,9,0.15) 20%, rgba(3,6,9,0.88) 100%); pointer-events:none;"></div>
-                        <span class="card-ar"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
+                        <span class="card-ar" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg></span>
                         <i class="glow" style="--gx:48.0%; --gy:16.8%; --gr:20%; --gt:7.3s; --gt2:11.2s; --gc1:rgba(255,138,104,.52); --gc2:rgba(208,54,36,.24)"></i>
                         <div class="card-lab"><b>${_t('dashboard.cardMoonwater')}</b><span class="jp">月影</span></div>
                     </div>
@@ -1242,21 +1352,27 @@ async function renderDashboard(container) {
             </div>
         </section>
 
-        <!-- ── UNIVERSAL HEALTH BRIDGE DASHBOARD SNAPSHOT ── -->
+        <!-- ── LIVE HEALTH INTELLIGENCE OVERVIEW & BRIDGE SNAPSHOT ── -->
         <section class="sec" id="dashboard-health-bridge-section" style="padding-top:24px; padding-bottom:24px;">
             <div class="editorial-card p-5 border border-[var(--border-subtle)]" id="dashboard-health-bridge-snapshot">
-                <div class="flex items-center justify-between flex-wrap gap-3">
+                <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
                     <div>
                         <div class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)]">
-                            UNIVERSAL HEALTH DATA BRIDGE
+                            LIVE HEALTH INTELLIGENCE OVERVIEW
                         </div>
                         <div class="text-sm text-[var(--bone)] mt-1">
-                            Checking genuine phone &amp; wearable telemetry...
+                            Checking genuine wearable, biometric &amp; workout telemetry…
                         </div>
                     </div>
-                    <button onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
+                    <button type="button" onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
                         Open Connect Hub →
                     </button>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3" aria-hidden="true">
+                    <div class="lum-skeleton h-16"></div>
+                    <div class="lum-skeleton h-16"></div>
+                    <div class="lum-skeleton h-16"></div>
+                    <div class="lum-skeleton h-16"></div>
                 </div>
             </div>
         </section>
@@ -1275,42 +1391,42 @@ async function renderDashboard(container) {
                 </p>
             </div>
             <div class="cur" id="cur">
-                <div class="les" onclick="nav('live-pose')">
+                <div class="les" role="button" tabindex="0" onclick="nav('live-pose')">
                     <span class="k">01</span>
                     <h3>${_t('dashboard.disciplineVision')}<em class="jp">山門</em></h3>
                     <p>${_t('dashboard.disciplineVisionDesc')}</p>
                     <span class="t">60 FPS</span>
                     <i class="bar"></i>
                 </div>
-                <div class="les" onclick="nav('gym')">
+                <div class="les" role="button" tabindex="0" onclick="nav('gym')">
                     <span class="k">02</span>
                     <h3>${_t('dashboard.disciplineStrength')}<em class="jp">筋力</em></h3>
                     <p>${_t('dashboard.disciplineStrengthDesc')}</p>
                     <span class="t">${gymCount} Splits</span>
                     <i class="bar"></i>
                 </div>
-                <div class="les" onclick="nav('yoga')">
+                <div class="les" role="button" tabindex="0" onclick="nav('yoga')">
                     <span class="k">03</span>
                     <h3>${_t('dashboard.disciplineEquilibrium')}<em class="jp">調和</em></h3>
                     <p>${_t('dashboard.disciplineEquilibriumDesc')}</p>
                     <span class="t">${yogaCount} Poses</span>
                     <i class="bar"></i>
                 </div>
-                <div class="les" onclick="nav('bmi')">
+                <div class="les" role="button" tabindex="0" onclick="nav('bmi')">
                     <span class="k">04</span>
                     <h3>${_t('dashboard.disciplineAlchemy')}<em class="jp">代謝</em></h3>
                     <p>${_t('dashboard.disciplineAlchemyDesc')}</p>
                     <span class="t">Clinical BMR</span>
                     <i class="bar"></i>
                 </div>
-                <div class="les" onclick="nav('food-tracker')">
+                <div class="les" role="button" tabindex="0" onclick="nav('food-tracker')">
                     <span class="k">05</span>
                     <h3>${_t('dashboard.disciplineSustenance')}<em class="jp">養生</em></h3>
                     <p>${_t('dashboard.disciplineSustenanceDesc')}</p>
                     <span class="t">Gemini AI</span>
                     <i class="bar"></i>
                 </div>
-                <div class="les" onclick="nav('luna')">
+                <div class="les" role="button" tabindex="0" onclick="nav('luna')">
                     <span class="k">06</span>
                     <h3>${_t('dashboard.disciplineOracle')}<em class="jp">知性</em></h3>
                     <p>${_t('dashboard.disciplineOracleDesc')}</p>
@@ -1334,24 +1450,24 @@ async function renderDashboard(container) {
                 </p>
             </div>
             <div class="oracle-preview-box">
-                <div class="prompt-chip" onclick="askLunaPrompt('Calculate my ideal hypertrophy calorie and macro split for muscle gain')">
+                <div class="prompt-chip" role="button" tabindex="0" onclick="askLunaPrompt('Calculate my ideal hypertrophy calorie and macro split for muscle gain')">
                     <div class="text-xs font-mono text-[var(--vermilion)] mb-1">PROMPT 01</div>
                     <div class="font-medium text-sm text-[var(--bone)]">${_t('dashboard.oraclePrompt1Label')}</div>
                     <p class="text-xs text-[var(--text-dim)] mt-1">${_t('dashboard.oraclePrompt1Desc')}</p>
                 </div>
-                <div class="prompt-chip" onclick="askLunaPrompt('How can I improve my squat knee flexion angle and fix forward torso lean?')">
+                <div class="prompt-chip" role="button" tabindex="0" onclick="askLunaPrompt('How can I improve my squat knee flexion angle and fix forward torso lean?')">
                     <div class="text-xs font-mono text-[var(--vermilion)] mb-1">PROMPT 02</div>
                     <div class="font-medium text-sm text-[var(--bone)]">${_t('dashboard.oraclePrompt2Label')}</div>
                     <p class="text-xs text-[var(--text-dim)] mt-1">${_t('dashboard.oraclePrompt2Desc')}</p>
                 </div>
-                <div class="prompt-chip" onclick="askLunaPrompt('Give me a 7-day anti-inflammatory recovery meal plan')">
+                <div class="prompt-chip" role="button" tabindex="0" onclick="askLunaPrompt('Give me a 7-day anti-inflammatory recovery meal plan')">
                     <div class="text-xs font-mono text-[var(--vermilion)] mb-1">PROMPT 03</div>
                     <div class="font-medium text-sm text-[var(--bone)]">${_t('dashboard.oraclePrompt3Label')}</div>
                     <p class="text-xs text-[var(--text-dim)] mt-1">${_t('dashboard.oraclePrompt3Desc')}</p>
                 </div>
             </div>
             <div class="mt-8">
-                <button onclick="nav('luna')" class="btn-editorial-primary">
+                <button type="button" onclick="nav('luna')" class="btn-editorial-primary">
                     ${_t('dashboard.oracleCta')}
                 </button>
             </div>
@@ -1365,9 +1481,9 @@ async function renderDashboard(container) {
                 ${_t('dashboard.afterlightLead')}
             </p>
             <div class="hero-actions-bar mt-6">
-                <a class="cta" onclick="nav('export')">
+                <a class="cta" role="button" tabindex="0" onclick="nav('export')">
                     <i></i><span>${_t('dashboard.afterlightCta')}</span>
-                    <svg viewBox="0 0 14 14" fill="none" width="13" height="13"><path d="M3 11 11 3M5 3h6v6" stroke="#dfe7e0" stroke-width="1.3"/></svg>
+                    <svg viewBox="0 0 14 14" fill="none" width="13" height="13" aria-hidden="true"><path d="M3 11 11 3M5 3h6v6" stroke="currentColor" stroke-width="1.3"/></svg>
                 </a>
             </div>
         </section>
@@ -1459,7 +1575,7 @@ async function renderDashboard(container) {
             </div>
 
             <div class="creator-card-container">
-                <div class="creator-spotlight-card" onclick="openCreatorModal('story')">
+                <div class="creator-spotlight-card" role="button" tabindex="0" onclick="openCreatorModal('story')" aria-label="Open Luno Creator Dossier">
                     <div class="creator-card-inner">
                         <div class="creator-avatar-wrap">
                             <img src="/assets/dashboard/luno-admin-avatar.jpg" alt="Creator - Luno (@LUNO895)" class="creator-avatar-img" />
@@ -1583,57 +1699,126 @@ async function renderDashboard(container) {
 async function loadDashboardHealthSnapshot() {
     const host = document.getElementById('dashboard-health-bridge-snapshot');
     if (!host) return;
+
+    let data = {};
     try {
-        const res = await fetch(API_BASE + '/api/health/summary', { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const data = await res.json();
-        const metrics = data.metrics || {};
-        const conns = data.connections || [];
-        const fmt = (entry, unit) =>
-            entry && entry.value !== null && entry.value !== undefined ? `${entry.value} ${unit}` : 'No data yet';
-        const lastSync = data.last_sync_at ? new Date(data.last_sync_at).toLocaleString() : 'Never synced';
+        const res = await fetch(API_BASE + '/api/health/summary', {
+            credentials: 'same-origin',
+            headers: window.luminixAuth?.authHeaders?.() || {}
+        });
+        if (res.ok) data = await res.json();
+    } catch (_) {}
 
-        const hasRhr = metrics.resting_heart_rate && metrics.resting_heart_rate.value !== null && metrics.resting_heart_rate.value !== undefined;
-        const hrLabel = hasRhr ? 'Resting HR' : 'Latest HR';
-        const hrEntry = hasRhr ? metrics.resting_heart_rate : metrics.heart_rate;
-        const hrMeta = hrEntry && hrEntry.recorded_at ? ` (${new Date(hrEntry.recorded_at).toLocaleDateString()})` : '';
+    let recentWorkout = null;
+    try {
+        if (window.luminixAuth?.isAuthenticated?.()) {
+            const progRes = await fetch(API_BASE + '/v1/progress/recent', {
+                credentials: 'same-origin',
+                headers: window.luminixAuth?.authHeaders?.() || {}
+            });
+            if (progRes.ok) {
+                const progData = await progRes.json();
+                const items = Array.isArray(progData?.sessions) ? progData.sessions : (Array.isArray(progData) ? progData : []);
+                recentWorkout = items[0] || null;
+            }
+        }
+    } catch (_) {}
 
-        host.innerHTML = `
-            <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
-                <div>
-                    <div class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)]">
-                        UNIVERSAL HEALTH DATA BRIDGE
-                    </div>
-                    <div class="text-xs font-mono text-[var(--bone-dim)] mt-0.5">
-                        ${conns.length > 0 ? `${conns.length} active source(s) • Last sync: ${lastSync}` : 'No wearable or phone companion linked yet — showing empty authentic state'}
-                    </div>
+    const metrics = data.metrics || {};
+    const conns = data.connections || [];
+    const localWearable = window.wearableEngine?.getState?.() || null;
+
+    const getFreshness = (iso) => {
+        if (!iso) return { key: 'unavailable', label: 'UNAVAILABLE', cls: 'lum-status-pill lum-status-pill--offline' };
+        const ageMs = Date.now() - new Date(iso).getTime();
+        if (!Number.isFinite(ageMs) || ageMs < 0) return { key: 'synced', label: 'SYNCHRONIZED', cls: 'lum-status-pill lum-status-pill--ok' };
+        if (ageMs <= 15 * 60 * 1000) return { key: 'synced', label: 'SYNCHRONIZED', cls: 'lum-status-pill lum-status-pill--ok' };
+        return { key: 'stale', label: 'STALE (>15m)', cls: 'lum-status-pill lum-status-pill--warn' };
+    };
+
+    const hasRhr = metrics.resting_heart_rate && metrics.resting_heart_rate.value !== null && metrics.resting_heart_rate.value !== undefined;
+    const hrLabel = hasRhr ? 'Resting HR' : 'Latest HR';
+    const hrEntry = hasRhr ? metrics.resting_heart_rate : (metrics.heart_rate || (localWearable?.hr ? { value: localWearable.hr, recorded_at: localWearable.lastUpdated } : null));
+    const stepsEntry = metrics.steps || (localWearable?.steps ? { value: localWearable.steps, recorded_at: localWearable.lastUpdated } : null);
+    const hrvEntry = metrics.hrv || (localWearable?.hrv ? { value: localWearable.hrv, recorded_at: localWearable.lastUpdated } : null);
+    const sleepEntry = metrics.sleep_duration || (localWearable?.sleepMinutes ? { value: localWearable.sleepMinutes, recorded_at: localWearable.lastUpdated } : null);
+
+    const overallIso = data.last_sync_at || localWearable?.lastUpdated || null;
+    const overallStatus = getFreshness(overallIso);
+    const lastSyncText = overallIso ? new Date(overallIso).toLocaleString() : 'No wearable or phone sample synced yet';
+
+    const renderStatTile = (label, entry, unit) => {
+        const hasVal = entry && entry.value !== null && entry.value !== undefined;
+        const fresh = getFreshness(hasVal ? (entry.recorded_at || overallIso) : null);
+        return `
+            <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">${escapeHtml(label)}</span>
+                    <span class="${fresh.cls}" style="font-size:8px; padding:1px 6px;">${fresh.label}</span>
                 </div>
-                <button onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
-                    ${conns.length > 0 ? 'Manage Connections →' : 'Connect Phone / Watch →'}
-                </button>
-            </div>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
-                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">Steps</div>
-                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.steps, '')}</div>
-                </div>
-                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
-                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">${hrLabel}${hrMeta}</div>
-                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(hrEntry, 'bpm')}</div>
-                </div>
-                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
-                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">HRV</div>
-                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.hrv, 'ms')}</div>
-                </div>
-                <div class="p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)]">
-                    <div class="font-mono text-[9px] uppercase text-[var(--bone-dim)]">Sleep</div>
-                    <div class="text-base font-semibold text-[var(--bone)] mt-1">${fmt(metrics.sleep_duration, 'min')}</div>
+                <div class="text-base font-semibold text-[var(--bone)] mt-0.5">
+                    ${hasVal ? `${escapeHtml(entry.value)} ${escapeHtml(unit)}`.trim() : '<span class="text-[var(--text-dim)] text-xs font-mono">Unavailable</span>'}
                 </div>
             </div>
         `;
-    } catch (_e) {
-        // Keep fallback snapshot intact if API unreachable
-    }
+    };
+
+    const nutriProfile = (() => {
+        try { return JSON.parse(localStorage.getItem('luminix_nutrition_profile') || '{}'); } catch (_) { return {}; }
+    })();
+    const hydrationToday = (() => {
+        try {
+            const log = JSON.parse(localStorage.getItem('luminix_food_log') || '[]');
+            const today = new Date().toISOString().split('T')[0];
+            return log.filter(x => x.date === today).reduce((sum, x) => sum + (Number(x.calories) || 0), 0);
+        } catch (_) { return 0; }
+    })();
+
+    host.innerHTML = `
+        <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-mono text-[10px] tracking-[0.2em] uppercase text-[var(--accent)]">
+                        LIVE HEALTH INTELLIGENCE OVERVIEW
+                    </span>
+                    <span class="${overallStatus.cls}">${overallStatus.label}</span>
+                </div>
+                <div class="text-xs font-mono text-[var(--bone-dim)] mt-1">
+                    ${conns.length > 0 ? `${conns.length} active hardware/health source(s) • ` : ''}Last Sync: ${escapeHtml(lastSyncText)}
+                </div>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3">
+                    ${conns.length > 0 ? 'Manage Devices →' : 'Connect Phone / Watch →'}
+                </button>
+                <button type="button" onclick="nav('luna')" class="btn-editorial-ghost text-xs py-2 px-3">
+                    Ask Luna AI
+                </button>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            ${renderStatTile('Steps', stepsEntry, '')}
+            ${renderStatTile(hrLabel, hrEntry, 'bpm')}
+            ${renderStatTile('HRV', hrvEntry, 'ms')}
+            ${renderStatTile('Sleep Duration', sleepEntry, 'min')}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border-subtle)] text-[11px] font-mono text-[var(--bone-dim)]">
+            <div class="flex flex-wrap items-center gap-3">
+                <span>Goal: <strong class="text-[var(--bone)]">${nutriProfile?.goal ? escapeHtml(String(nutriProfile.goal).replace(/_/g, ' ').toUpperCase()) : 'Not configured'}</strong></span>
+                <span>Logged Food Today: <strong class="text-[var(--bone)]">${hydrationToday} kcal</strong></span>
+                ${recentWorkout ? `<span>Latest Session: <strong class="text-emerald-400">${escapeHtml(recentWorkout.exercise_name || recentWorkout.type || 'Completed')}</strong></span>` : ''}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="nav('live-pose')" class="underline hover:text-[var(--vermilion)]">Live Pose</button>
+                <span>•</span>
+                <button type="button" onclick="nav('gym')" class="underline hover:text-[var(--vermilion)]">Gym</button>
+                <span>•</span>
+                <button type="button" onclick="nav('yoga')" class="underline hover:text-[var(--vermilion)]">Yoga</button>
+                <span>•</span>
+                <button type="button" onclick="nav('food-tracker')" class="underline hover:text-[var(--vermilion)]">Food Log</button>
+            </div>
+        </div>
+    `;
 }
 
 /* ── 01.5. IN-APP LEGAL VIEWS (PRIVACY POLICY & TERMS OF SERVICE) ───────────── */
@@ -1644,7 +1829,7 @@ function renderPrivacyView(container) {
                 <button onclick="nav('dashboard')" class="btn-editorial-secondary text-xs py-2 px-4">
                     ← RETURN TO SANCTUARY
                 </button>
-                <a href="/privacy" target="_blank" class="font-mono text-xs text-[var(--bone-dim)] hover:text-white underline">
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" class="font-mono text-xs text-[var(--bone-dim)] hover:text-[var(--bone)] underline">
                     Open Standalone Page ↗
                 </a>
             </div>
@@ -1732,7 +1917,7 @@ function renderTermsView(container) {
                 <button onclick="nav('dashboard')" class="btn-editorial-secondary text-xs py-2 px-4">
                     ← RETURN TO SANCTUARY
                 </button>
-                <a href="/terms" target="_blank" class="font-mono text-xs text-[var(--bone-dim)] hover:text-white underline">
+                <a href="/terms" target="_blank" rel="noopener noreferrer" class="font-mono text-xs text-[var(--bone-dim)] hover:text-[var(--bone)] underline">
                     Open Standalone Page ↗
                 </a>
             </div>
@@ -1798,7 +1983,7 @@ function renderAccessibilityView(container) {
                 <button onclick="nav('dashboard')" class="btn-editorial-secondary text-xs py-2 px-4">
                     ← RETURN TO SANCTUARY
                 </button>
-                <a href="/accessibility" target="_blank" class="font-mono text-xs text-[var(--bone-dim)] hover:text-white underline">
+                <a href="/accessibility" target="_blank" rel="noopener noreferrer" class="font-mono text-xs text-[var(--bone-dim)] hover:text-[var(--bone)] underline">
                     Open Standalone Page ↗
                 </a>
             </div>
@@ -1860,8 +2045,8 @@ function renderAccessibilityView(container) {
                 <p>Accessibility is an ongoing commitment. If you encounter any accessibility barrier or assistive technology conflict within Luminix:</p>
                 <div class="covenant-highlight-box mt-3 mb-3" style="border-left-color:#38bdf8; background:rgba(56,189,248,0.05);">
                     <strong>Accessibility Feedback & Support Contact:</strong><br>
-                    <span>Email: <code class="font-mono text-[var(--vermilion)]">accessibility@TODO_LEGAL_REVIEW.example</code></span><br>
-                    <span class="text-xs text-[var(--text-dim)] font-mono">[LEGAL REVIEW REQUIRED — PENDING PRODUCTION SUPPORT CONFIGURATION]</span><br>
+                    <span>Email: <a href="mailto:luno97802@gmail.com?subject=Luminix%20Accessibility%20Feedback" class="font-mono text-[var(--vermilion)]" style="text-decoration:underline;">luno97802@gmail.com</a></span><br>
+                    <span class="text-xs text-[var(--text-dim)] font-mono">Or use the in-app Contact Architect widget on <a href="/" style="color:var(--vermilion); text-decoration:underline;">luminixi.netlify.app</a>.</span><br>
                     <span>Standard Target Response Window: Within 5 business days</span>
                 </div>
             </section>
@@ -2252,26 +2437,34 @@ function renderLivePose(container) {
                 <h1 class="module-title-large">REAL-TIME <span class="text-vermilion font-display font-extrabold">BIOMECHANICAL ENGINE.</span></h1>
                 <p class="text-secondary text-sm mt-1">High-refresh computer vision skeletal analysis powered by MediaPipe. Zero frame latency.</p>
             </div>
-            <div class="flex items-center gap-3">
-                <button onclick="switchCameraFacing()" id="flip-cam-btn" class="btn-editorial-secondary text-xs px-3 py-2">🔄 FLIP CAM</button>
-                <button onclick="toggleCamera()" id="camera-toggle" class="btn-editorial-primary">START CAMERA</button>
+            <div class="flex items-center gap-3 flex-wrap">
+                <button type="button" onclick="switchCameraFacing()" id="flip-cam-btn" class="btn-editorial-secondary text-xs px-3 py-2">🔄 FLIP CAM</button>
+                <button type="button" onclick="toggleCamera()" id="camera-toggle" class="btn-editorial-primary">START CAMERA</button>
             </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8 items-start">
             <!-- Viewport (7 Cols) -->
-            <div class="lg:col-span-7 module-card relative overflow-hidden flex flex-col justify-between min-w-0 w-full" style="min-height: 480px; height: 480px; background: #000000;">
+            <div class="lg:col-span-7 module-card relative overflow-hidden flex flex-col justify-between min-w-0 w-full" style="min-height: 420px; height: min(520px, 68vh); background: #000000;">
                 <img id="pose-standby-bg" src="/assets/biomechanics/pose-standby-anatomy.svg" alt="Biomechanical Skeletal Alignment & Posture Risk Comparison" style="position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#05070a; opacity:0.9; pointer-events:none;" />
-                <video id="pose-video" style="display:none;" playsinline></video>
+                <video id="pose-video" style="display:none;" playsinline muted></video>
                 <canvas id="pose-canvas" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;"></canvas>
 
                 <!-- Top Floating HUD -->
-                <div class="absolute top-4 left-4 right-4 z-20 flex justify-between items-center pointer-events-none">
-                    <div class="flex items-center gap-2">
-                        <span id="pose-fps-badge" class="font-mono text-xs text-white bg-black/80 px-2.5 py-1 rounded border border-white/20">120 FPS // ACTIVE STREAM</span>
-                        <span class="font-mono text-xs text-blue-400 bg-black/80 px-2.5 py-1 rounded border border-blue-500/30">33 LANDMARKS</span>
+                <div class="absolute top-4 left-4 right-4 z-20 flex justify-between items-center gap-2 flex-wrap pointer-events-none">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span id="pose-fps-badge" class="font-mono text-xs text-white bg-black/80 px-2.5 py-1 rounded border border-white/20">STANDBY // 33 LANDMARKS</span>
+                        <span id="pose-confidence-badge" class="font-mono text-xs text-blue-400 bg-black/80 px-2.5 py-1 rounded border border-blue-500/30">CONFIDENCE: --</span>
                     </div>
-                    <div id="risk-badge" class="font-mono text-xs font-bold px-3 py-1 rounded bg-green-500 text-white">● SAFE</div>
+                    <div id="risk-badge" class="font-mono text-xs font-bold px-3 py-1 rounded bg-green-600 text-white">● SAFE</div>
+                </div>
+
+                <!-- Camera Error Banner (permission denied / unsupported device) -->
+                <div id="pose-camera-error" role="alert" class="hidden absolute inset-4 z-30 flex flex-col items-center justify-center text-center bg-black/90 border border-red-500/50 rounded-xl p-6 text-white">
+                    <div class="text-2xl mb-2" aria-hidden="true">📷</div>
+                    <div class="font-mono text-xs font-bold uppercase text-red-400 mb-1">Camera Access Unavailable</div>
+                    <p id="pose-camera-error-msg" class="text-xs text-gray-300 max-w-sm mb-4">Unable to access your webcam. Please grant camera permission in your browser settings or ensure no other app is locking the camera.</p>
+                    <button type="button" onclick="toggleCamera()" class="btn-editorial-primary text-xs py-2 px-4">Retry Camera Access</button>
                 </div>
 
                 <!-- Posture & Camera Angle Pop-up Alert Toast -->
@@ -2296,20 +2489,20 @@ function renderLivePose(container) {
                 </div>
 
                 <!-- Bottom Camera Bar -->
-                <div class="absolute bottom-4 left-4 right-4 z-20 flex items-center justify-between bg-black/80 backdrop-blur-md p-3 rounded border border-white/20 text-white">
-                    <div class="flex-1 max-w-xs mr-4">
+                <div class="absolute bottom-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-2 bg-black/80 backdrop-blur-md p-3 rounded border border-white/20 text-white">
+                    <div class="flex-1 min-w-[140px] max-w-xs mr-2">
                         <div class="flex justify-between text-xs font-mono mb-1">
                             <span>Form Alignment</span>
-                            <span id="camera-form-score" class="text-blue-400 font-bold">85%</span>
+                            <span id="camera-form-score" class="text-blue-400 font-bold">--</span>
                         </div>
                         <div class="w-full bg-white/20 h-1.5 rounded overflow-hidden">
-                            <div class="h-full bg-blue-500 transition-all duration-300" id="score-bar" style="width:85%"></div>
+                            <div class="h-full bg-blue-500 transition-all duration-300" id="score-bar" style="width:0%"></div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <button onclick="switchCameraFacing()" class="text-xs font-mono bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded" title="Switch Front/Rear Camera">Flip</button>
-                        <button onclick="toggleCameraMirror()" class="text-xs font-mono bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded">Mirror</button>
-                        <button onclick="toggleAngleLabels()" id="angle-toggle-btn" class="text-xs font-mono bg-blue-600 px-2.5 py-1 rounded">Angles: ON</button>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" onclick="switchCameraFacing()" class="text-xs font-mono bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded" title="Switch Front/Rear Camera">Flip</button>
+                        <button type="button" id="mirror-toggle-btn" aria-pressed="true" onclick="toggleCameraMirror()" class="text-xs font-mono bg-white/10 hover:bg-white/20 px-2.5 py-1 rounded">Mirror: ON</button>
+                        <button type="button" onclick="toggleAngleLabels()" id="angle-toggle-btn" aria-pressed="true" class="text-xs font-mono bg-blue-600 px-2.5 py-1 rounded">Angles: ON</button>
                     </div>
                 </div>
             </div>
@@ -2331,42 +2524,42 @@ function renderLivePose(container) {
                     <div class="mb-4">
                         <div class="flex justify-between text-xs font-mono mb-1">
                             <span class="text-[var(--bone-dim)]">Symmetry Index</span>
-                            <span id="stat-symmetry" class="text-[#38bdf8] font-bold">100%</span>
+                            <span id="stat-symmetry" class="text-[#38bdf8] font-bold">--</span>
                         </div>
-                        <div class="w-full bg-[rgba(255,255,255,0.08)] h-2 rounded overflow-hidden">
-                            <div id="stat-symmetry-bar" class="h-full bg-[var(--vermilion)] transition-all duration-300" style="width:100%;"></div>
+                        <div class="w-full bg-[var(--border-subtle)] h-2 rounded overflow-hidden">
+                            <div id="stat-symmetry-bar" class="h-full bg-[var(--vermilion)] transition-all duration-300" style="width:0%;"></div>
                         </div>
                     </div>
 
-                    <div class="p-3.5 rounded-lg bg-[rgba(14,19,26,0.85)] border border-[var(--border-subtle)]">
-                        <p id="stat-feedback" class="text-xs text-[var(--bone-dim)] leading-relaxed">Start camera to activate real-time biomechanics feedback.</p>
+                    <div class="p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                        <p id="stat-feedback" role="status" aria-live="polite" class="text-xs text-[var(--bone-dim)] leading-relaxed">Start camera to activate real-time biomechanics feedback.</p>
                     </div>
                 </div>
 
                 <div class="module-card p-6 flex-1">
                     <div class="font-mono text-xs font-bold uppercase tracking-wider mb-3 text-[var(--bone-dim)]">Live Joint Angle Matrix</div>
                     <div class="grid grid-cols-2 gap-3" id="angle-matrix-grid">
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(223,231,224,0.3)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[var(--vermilion)]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Spine Inclination</span>
-                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-spine">0°</div>
+                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-spine">--°</div>
                         </div>
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(56,189,248,0.4)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[#38bdf8]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Left Knee</span>
-                            <div class="text-2xl font-display font-bold text-[#38bdf8] mt-1" id="angle-l-knee">0°</div>
+                            <div class="text-2xl font-display font-bold text-[#38bdf8] mt-1" id="angle-l-knee">--°</div>
                         </div>
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(56,189,248,0.4)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[#38bdf8]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Right Knee</span>
-                            <div class="text-2xl font-display font-bold text-[#38bdf8] mt-1" id="angle-r-knee">0°</div>
+                            <div class="text-2xl font-display font-bold text-[#38bdf8] mt-1" id="angle-r-knee">--°</div>
                         </div>
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(223,231,224,0.3)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[var(--vermilion)]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Left Elbow</span>
-                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-l-elbow">0°</div>
+                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-l-elbow">--°</div>
                         </div>
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(223,231,224,0.3)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[var(--vermilion)]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Right Elbow</span>
-                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-r-elbow">0°</div>
+                            <div class="text-2xl font-display font-bold text-[var(--bone)] mt-1" id="angle-r-elbow">--°</div>
                         </div>
-                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] backdrop-blur-md transition-all hover:border-[rgba(224,35,28,0.4)]">
+                        <div class="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md transition-all hover:border-[rgba(224,35,28,0.6)]">
                             <span class="font-mono text-[10px] text-[var(--bone-dim)] block uppercase tracking-wider">Risk Count</span>
                             <div class="text-2xl font-display font-bold text-[var(--vermilion)] mt-1" id="stat-alerts">0</div>
                         </div>
@@ -2374,11 +2567,41 @@ function renderLivePose(container) {
                 </div>
             </div>
         </div>
+
+        <!-- Live Pose Session Summary Card (revealed on stop after real inference frames) -->
+        <section id="pose-session-summary" class="hidden module-card p-5 mb-6 border border-[var(--border-medium)]" aria-live="polite" aria-label="Biomechanical Session Summary">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                    <span class="font-mono text-[10px] text-[var(--vermilion)] uppercase tracking-wider font-bold">POST-SESSION TELEMETRY</span>
+                    <h3 class="font-display text-lg font-bold text-[var(--bone)]">Live Pose Session Summary</h3>
+                </div>
+                <button type="button" onclick="document.getElementById('pose-session-summary')?.classList.add('hidden')" class="btn-ghost-editorial text-xs py-1 px-2.5">Dismiss</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Duration</span>
+                    <span id="pose-sum-duration" class="font-display text-xl font-bold text-[var(--bone)]">--</span>
+                </div>
+                <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Frames Analyzed</span>
+                    <span id="pose-sum-frames" class="font-display text-xl font-bold text-[var(--bone)]">0</span>
+                </div>
+                <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Mean Confidence</span>
+                    <span id="pose-sum-conf" class="font-display text-xl font-bold text-[#38bdf8]">--%</span>
+                </div>
+                <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Avg Score / Alerts</span>
+                    <span id="pose-sum-score" class="font-display text-xl font-bold text-[var(--vermilion)]">--</span>
+                </div>
+            </div>
+        </section>
     `;
 }
 
 let cameraFacingMode = 'user';
 let isProcessingInference = false;
+let isRunningInference = false;
 let animFrameId = null;
 let interpolatedLandmarks = null;
 let targetLandmarks = null;
@@ -2389,6 +2612,11 @@ window.switchCameraFacing = async function() {
     isCameraMirrored = (cameraFacingMode === 'user');
     const flipBtn = document.getElementById('flip-cam-btn');
     if (flipBtn) flipBtn.textContent = cameraFacingMode === 'user' ? '🔄 FRONT CAM' : '🔄 REAR CAM';
+    const mBtn = document.getElementById('mirror-toggle-btn');
+    if (mBtn) {
+        mBtn.textContent = `Mirror: ${isCameraMirrored ? 'ON' : 'OFF'}`;
+        mBtn.setAttribute('aria-pressed', String(isCameraMirrored));
+    }
     if (poseEngine && currentCameraStream) {
         await startVideoStream();
     }
@@ -2397,11 +2625,19 @@ window.switchCameraFacing = async function() {
 window.toggleAngleLabels = function() {
     showJointAngleLabels = !showJointAngleLabels;
     const btn = document.getElementById('angle-toggle-btn');
-    if (btn) btn.textContent = `Angles: ${showJointAngleLabels ? 'ON' : 'OFF'}`;
+    if (btn) {
+        btn.textContent = `Angles: ${showJointAngleLabels ? 'ON' : 'OFF'}`;
+        btn.setAttribute('aria-pressed', String(showJointAngleLabels));
+    }
 };
 
 window.toggleCameraMirror = function() {
     isCameraMirrored = !isCameraMirrored;
+    const mBtn = document.getElementById('mirror-toggle-btn');
+    if (mBtn) {
+        mBtn.textContent = `Mirror: ${isCameraMirrored ? 'ON' : 'OFF'}`;
+        mBtn.setAttribute('aria-pressed', String(isCameraMirrored));
+    }
 };
 
 async function startVideoStream() {
@@ -2452,6 +2688,8 @@ window.toggleCamera = async function() {
         if (btn) btn.textContent = 'START CAMERA';
         return;
     }
+    const errPanel = document.getElementById('pose-camera-error');
+    if (errPanel) errPanel.classList.add('hidden');
     if (btn) btn.textContent = 'STOP CAMERA';
     const loading = document.getElementById('camera-loading');
     if (loading) loading.style.display = 'flex';
@@ -2461,6 +2699,9 @@ window.toggleCamera = async function() {
         const canvas = document.getElementById('pose-canvas');
         if (!video || !canvas) return;
         const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+        if (typeof Pose !== 'function') {
+            throw new Error('MediaPipe Pose runtime could not be loaded. Check your connection and reload.');
+        }
 
         // Initialize MediaPipe Pose Engine with high throughput pipeline
         poseEngine = new Pose({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}` });
@@ -2487,13 +2728,23 @@ window.toggleCamera = async function() {
 
         poseEngine.onResults(results => {
             if (loading && loading.style.display !== 'none') loading.style.display = 'none';
+            const confBadge = document.getElementById('pose-confidence-badge');
             if (results.poseLandmarks) {
                 targetLandmarks = results.poseLandmarks;
+                const coreIndices = [11, 12, 13, 14, 23, 24, 25, 26];
+                const visSum = coreIndices.reduce((acc, idx) => acc + (results.poseLandmarks[idx]?.visibility || 0), 0);
+                const confPct = Math.round((visSum / coreIndices.length) * 100);
+                if (confBadge) confBadge.textContent = `CONFIDENCE: ${confPct}%`;
+
                 const aspect = (video && video.videoWidth && video.videoHeight) ? (video.videoWidth / video.videoHeight) : 1.0;
                 const metrics = window.luminixPose.evaluatePostureRisk(results.poseLandmarks, { aspect });
+                poseSessionFrames += 1;
+                poseSessionConfSum += confPct;
+                poseSessionScoreSum += Number(metrics.score || 0);
                 updateLivePoseHUD(metrics);
             } else {
                 targetLandmarks = null;
+                if (confBadge) confBadge.textContent = 'CONFIDENCE: LOW (SEARCHING)';
             }
             isProcessingInference = false;
         });
@@ -2505,7 +2756,7 @@ window.toggleCamera = async function() {
         lastFrameTime = performance.now();
         let lastRenderTimestamp = performance.now();
         frameCount = 0;
-        let isRunningInference = true;
+        isRunningInference = true;
 
         // Dynamic aspect-preserving offscreen canvas for zero-distortion ML inference
         const offscreenCanvas = document.createElement('canvas');
@@ -2621,25 +2872,70 @@ window.toggleCamera = async function() {
         scheduleNextInference();
 
     } catch (e) {
+        isRunningInference = false;
         if (loading) loading.style.display = 'none';
+        if (poseEngine) { try { poseEngine.close(); } catch (_) {} poseEngine = null; }
         if (btn) btn.textContent = 'START CAMERA';
+        const reason = e?.name === 'NotAllowedError'
+            ? 'Camera permission was denied. Allow camera access in your browser site settings and click Retry.'
+            : (e?.message || 'Unable to start camera stream. Ensure a webcam is attached and HTTPS is active.');
+        const errPanel = document.getElementById('pose-camera-error');
+        const errMsgEl = document.getElementById('pose-camera-error-msg');
+        if (errMsgEl) errMsgEl.textContent = reason;
+        if (errPanel) errPanel.classList.remove('hidden');
+        const statusEl = document.getElementById('stat-status');
+        if (statusEl) statusEl.textContent = 'CAMERA ERROR';
+        const fbEl = document.getElementById('stat-feedback');
+        if (fbEl) fbEl.textContent = reason;
+        window.showError?.(reason);
         console.error('Camera error:', e);
     }
 };
 
 function stopPoseEngine() {
+    const completedFrames = poseSessionFrames;
+    const elapsedSec = livePoseSessionStart ? Math.max(1, Math.floor((Date.now() - livePoseSessionStart) / 1000)) : 0;
+    const avgConf = completedFrames > 0 ? Math.round(poseSessionConfSum / completedFrames) : 0;
+    const avgScore = completedFrames > 0 ? Math.round(poseSessionScoreSum / completedFrames) : 0;
+    const recordedAlerts = alertCount;
+
     isRunningInference = false;
     if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
-    if (poseEngine) { poseEngine.close(); poseEngine = null; }
+    if (poseEngine) { try { poseEngine.close(); } catch (_) {} poseEngine = null; }
     if (currentCameraStream) { currentCameraStream.getTracks().forEach(t => t.stop()); currentCameraStream = null; }
     if (livePoseSessionInterval) { clearInterval(livePoseSessionInterval); livePoseSessionInterval = null; }
     livePoseSessionStart = 0;
+    poseSessionFrames = 0;
+    poseSessionConfSum = 0;
+    poseSessionScoreSum = 0;
     isProcessingInference = false;
     targetLandmarks = null;
     interpolatedLandmarks = null;
 
+    const sumPanel = document.getElementById('pose-session-summary');
+    if (sumPanel && completedFrames > 0) {
+        const mins = Math.floor(elapsedSec / 60);
+        const secs = elapsedSec % 60;
+        const dEl = document.getElementById('pose-sum-duration');
+        const fEl = document.getElementById('pose-sum-frames');
+        const cEl = document.getElementById('pose-sum-conf');
+        const sEl = document.getElementById('pose-sum-score');
+        if (dEl) dEl.textContent = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+        if (fEl) fEl.textContent = String(completedFrames);
+        if (cEl) cEl.textContent = `${avgConf}%`;
+        if (sEl) sEl.textContent = `${avgScore}/100 (${recordedAlerts})`;
+        sumPanel.classList.remove('hidden');
+    }
+
     const video = document.getElementById('pose-video');
     if (video) video.srcObject = null;
+
+    const fpsBadge = document.getElementById('pose-fps-badge');
+    const confBadge = document.getElementById('pose-confidence-badge');
+    const statusEl = document.getElementById('stat-status');
+    if (fpsBadge) fpsBadge.textContent = 'STANDBY // 33 LANDMARKS';
+    if (confBadge) confBadge.textContent = 'CONFIDENCE: --';
+    if (statusEl) statusEl.textContent = 'STANDBY';
 
     const btn = document.getElementById('camera-toggle');
     if (btn) btn.textContent = 'START CAMERA';
@@ -2744,9 +3040,9 @@ function formatLunaMarkdown(text) {
     processed = processed.replace(/\*(.*?)\*/g, '<em>$1</em>');
 
     // 5. Headers
-    processed = processed.replace(/^### (.*?)$/gm, '<h4 class="font-bold text-sm mt-3 mb-1 text-cyan">$1</h4>');
-    processed = processed.replace(/^## (.*?)$/gm, '<h3 class="font-bold text-base mt-3 mb-1 text-white">$1</h3>');
-    processed = processed.replace(/^# (.*?)$/gm, '<h2 class="font-bold text-lg mt-3 mb-1 text-white">$1</h2>');
+    processed = processed.replace(/^### (.*?)$/gm, '<h4 class="font-bold text-sm mt-3 mb-1 text-[#38bdf8]">$1</h4>');
+    processed = processed.replace(/^## (.*?)$/gm, '<h3 class="font-bold text-base mt-3 mb-1 text-[var(--bone)]">$1</h3>');
+    processed = processed.replace(/^# (.*?)$/gm, '<h2 class="font-bold text-lg mt-3 mb-1 text-[var(--bone)]">$1</h2>');
 
     // 6. Lists
     processed = processed.replace(/^- (.*?)$/gm, '<li class="ml-4 list-disc text-xs my-0.5 text-secondary leading-relaxed">$1</li>');
@@ -2765,8 +3061,79 @@ function formatLunaMarkdown(text) {
     return processed;
 }
 
+function _getLuminixProfileSnapshot() {
+    let nutri = {};
+    let health = {};
+    try { nutri = JSON.parse(localStorage.getItem('luminix_nutrition_profile') || '{}'); } catch (_) {}
+    try { health = JSON.parse(localStorage.getItem('luminix_health_profile') || '{}'); } catch (_) {}
+    const authProfile = window.luminixAuth?.getUser?.()?.profile_data || {};
+    const merged = { ...health, ...nutri, ...authProfile };
+    const weight = Number(merged.weight_kg ?? merged.weight ?? 0);
+    const height = Number(merged.height_cm ?? merged.height ?? 0);
+    const age = Number(merged.age ?? 0);
+    return {
+        ...merged,
+        weight_kg: weight > 0 ? weight : null,
+        height_cm: height > 0 ? height : null,
+        age: age > 0 ? age : null,
+        gender: merged.gender || null,
+        fitness_goal: merged.fitness_goal || merged.goal || null,
+        target_calories: Number(merged.target_calories ?? merged.calories ?? 0) || null,
+        isConfigured: weight > 0 && height > 0
+    };
+}
+
+function _getLuminixWearableSnapshot() {
+    const engineState = window.wearableEngine?.getState?.() || {};
+    const legacy = window.wearableState || {};
+    const hr = engineState.hr ?? legacy.heartRate ?? legacy.hr ?? null;
+    const spo2 = engineState.spo2 ?? legacy.spo2 ?? null;
+    const systolic = engineState.bpSys ?? legacy.systolic ?? null;
+    const diastolic = engineState.bpDia ?? legacy.diastolic ?? null;
+    const steps = engineState.steps ?? legacy.steps ?? null;
+    const hrv = engineState.hrv ?? legacy.hrv ?? null;
+    const sleepMinTotal = engineState.sleepMinutes ?? (legacy.sleepHours != null ? Math.round(Number(legacy.sleepHours) * 60 + Number(legacy.sleepMinutes || 0)) : null);
+    const sleepHours = sleepMinTotal != null ? Math.floor(Number(sleepMinTotal) / 60) : null;
+    const sleepMinutes = sleepMinTotal != null ? Math.round(Number(sleepMinTotal) % 60) : null;
+    return {
+        heartRate: hr,
+        spo2,
+        systolic,
+        diastolic,
+        steps,
+        hrv,
+        sleepHours,
+        sleepMinutes,
+        sleepMinTotal,
+        lastUpdated: engineState.lastUpdated || legacy.lastUpdated || null,
+        hasAnyTelemetry: [hr, spo2, systolic, steps, hrv, sleepMinTotal].some(v => v !== null && v !== undefined)
+    };
+}
+
+window.clearLunaChat = function() {
+    const chat = document.getElementById('luna-chat');
+    if (!chat) return;
+    const _t = typeof t === 'function' ? t : (k, p) => (typeof p === 'string' ? p : k);
+    chat.innerHTML = `
+        <div class="flex items-start gap-3">
+            <img src="/assets/luna/luna-avatar.svg" alt="Luna AI Intelligence Avatar" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)]" />
+            <div class="bg-[var(--bg-elevated)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)]">
+                <div class="flex items-center gap-2 mb-1.5 flex-wrap">
+                    <span class="font-bold text-[var(--bone)]">Luna AI</span>
+                    <span class="font-mono text-[10px] px-2 py-0.5 bg-[rgba(224,35,28,0.15)] text-[var(--vermilion)] rounded-full border border-[rgba(224,35,28,0.3)] font-semibold">✨ CLINICAL NUTRITION & FITNESS</span>
+                </div>
+                ${_t('luna.greeting', 'Conversation cleared. How can I assist your training, nutrition, or recovery today?')}
+            </div>
+        </div>
+    `;
+};
+
+window.renderLunaGreetingTemplate = window.clearLunaChat;
+
 function renderLuna(container) {
-    const _t = typeof t === 'function' ? t : (k) => k;
+    const _t = typeof t === 'function' ? t : (k, p) => (typeof p === 'string' ? p : k);
+    const wSnap = _getLuminixWearableSnapshot();
+    const wBadge = wSnap.hasAnyTelemetry ? 'TELEMETRY LINKED' : 'NO DEVICE SYNCED';
     container.innerHTML = `
         <div class="module-header flex items-center justify-between flex-wrap gap-4">
             <div>
@@ -2774,11 +3141,14 @@ function renderLuna(container) {
                 <h1 class="module-title-large" data-i18n-html="luna.heading">LUNA AI & <span class="text-vermilion font-display font-extrabold">CLINICAL STUDIO.</span></h1>
                 <p class="text-secondary text-sm mt-1">${_t('luna.subtitle')}</p>
             </div>
-            <div class="flex items-center gap-2">
-                <button onclick="downloadPDF()" class="btn-editorial-primary text-xs py-2 px-4" title="Compile comprehensive biometric PDF dossier">
+            <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" onclick="openClinicalReportPreview()" class="btn-editorial-secondary text-xs py-2 px-3" title="Preview compiled clinical dossier before exporting">
+                    PREVIEW REPORT
+                </button>
+                <button type="button" onclick="downloadPDF()" class="btn-editorial-primary text-xs py-2 px-4" title="Compile comprehensive biometric PDF dossier">
                     ${_t('luna.downloadPDF')}
                 </button>
-                <button onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3" title="Open wearable telemetry chamber">
+                <button type="button" onclick="nav('connect')" class="btn-editorial-secondary text-xs py-2 px-3" title="Open wearable telemetry chamber">
                     ${_t('luna.connectWearables')}
                 </button>
             </div>
@@ -2786,51 +3156,54 @@ function renderLuna(container) {
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4">
             <!-- Left Panel: Luna Conversational Intelligence (8 columns) -->
-            <div class="lg:col-span-8 flex flex-col module-card p-6" style="height:calc(100vh - 240px); min-height:540px;">
+            <div class="lg:col-span-8 flex flex-col module-card p-4 sm:p-6 min-w-0" style="min-height:480px; height:min(680px, calc(100vh - 200px));">
                 <!-- AI Engine Telemetry Bar -->
-                <div class="flex items-center justify-between pb-3 mb-2 border-b border-[var(--border-subtle)]">
+                <div class="flex items-center justify-between gap-2 flex-wrap pb-3 mb-2 border-b border-[var(--border-subtle)]">
                     <div class="flex items-center gap-2">
                         <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse"></span>
-                        <span class="font-mono text-xs text-[var(--bone)] font-semibold tracking-wide">GEMINI AI MODEL: <span id="luna-model-name" class="text-emerald-400 font-bold">${window.getLunaChatMode() === 'ai' ? 'gemini-3.8-flash (ACTIVE)' : 'CLINICAL ASSISTANT (BUILT-IN)'}</span></span>
+                        <span class="font-mono text-xs text-[var(--bone)] font-semibold tracking-wide">AI MODEL: <span id="luna-model-name" class="text-emerald-400 font-bold">${window.getLunaChatMode() === 'ai' ? 'gemini-2.5-flash (ACTIVE)' : 'CLINICAL ASSISTANT (BUILT-IN)'}</span></span>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <button onclick="toggleLunaKeyModal()" class="text-[10px] font-mono px-2.5 py-1 rounded bg-[rgba(255,255,255,0.06)] hover:bg-[rgba(255,255,255,0.12)] text-[var(--bone)] border border-[var(--border-subtle)] flex items-center gap-1.5 transition" title="View or customize your Google Gemini AI API key">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" onclick="clearLunaChat()" class="text-[10px] font-mono px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone-dim)] hover:text-[var(--bone)] border border-[var(--border-subtle)] transition" title="Clear chat transcript">
+                            🗑 Clear
+                        </button>
+                        <button type="button" onclick="toggleLunaKeyModal()" class="text-[10px] font-mono px-2.5 py-1 rounded bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone)] border border-[var(--border-subtle)] flex items-center gap-1.5 transition" title="View or customize your Google Gemini AI API key">
                             <span>🔑 API Key Settings</span>
-                            <span id="luna-key-status-indicator" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            <span id="luna-key-status-indicator" class="w-1.5 h-1.5 rounded-full ${window.getGeminiApiKey?.() ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
                         </button>
                     </div>
                 </div>
 
                 <!-- Collapsible Custom API Key Drawer -->
-                <div id="luna-key-panel" class="hidden mb-3 p-3 rounded-lg bg-[rgba(15,20,28,0.95)] border border-[rgba(223,231,224,0.15)] transition-all">
+                <div id="luna-key-panel" class="hidden mb-3 p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition-all">
                     <div class="flex items-center justify-between mb-1.5">
-                        <span class="font-mono text-[11px] text-[var(--bone)] font-semibold">CUSTOM GEMINI API KEY</span>
-                        <button onclick="toggleLunaKeyModal()" class="text-[11px] text-[var(--bone-dim)] hover:text-white">✕</button>
+                        <label for="luna-gemini-key-input" class="font-mono text-[11px] text-[var(--bone)] font-semibold">CUSTOM GEMINI API KEY</label>
+                        <button type="button" onclick="toggleLunaKeyModal()" aria-label="Close API key settings" class="text-[11px] text-[var(--bone-dim)] hover:text-[var(--bone)]">✕</button>
                     </div>
                     <p class="text-[11px] text-[var(--bone-dim)] mb-2 leading-relaxed">
-                        Luna AI connects directly to Google Gemini using this API key. Changes apply across Luna Chat and the Smart Fridge automatically.
+                        Luna AI connects to Google Gemini using this API key (stored locally in your browser). Leave empty to use server relay or built-in clinical reasoning.
                     </p>
-                    <div class="flex gap-2">
-                        <input type="password" id="luna-gemini-key-input" placeholder="Paste your Gemini API key (AQ... or AIza...)" class="flex-1 bg-[rgba(5,7,10,0.8)] border border-[var(--border-subtle)] text-[var(--bone)] rounded px-3 py-1.5 text-xs font-mono outline-none focus:border-emerald-400" />
-                        <button onclick="saveLunaApiKey()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs px-3 py-1.5 rounded font-bold transition">SAVE KEY</button>
-                        <button onclick="clearLunaApiKey()" class="bg-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.15)] text-[var(--bone)] font-mono text-xs px-2.5 py-1.5 rounded transition" title="Reset to default key">RESET</button>
+                    <div class="flex flex-wrap gap-2">
+                        <input type="password" id="luna-gemini-key-input" placeholder="Paste your Gemini API key (AIza...)" class="flex-1 min-w-[180px] bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--bone)] rounded px-3 py-1.5 text-xs font-mono outline-none focus:border-emerald-400" />
+                        <button type="button" onclick="saveLunaApiKey()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs px-3 py-1.5 rounded font-bold transition">SAVE KEY</button>
+                        <button type="button" onclick="clearLunaApiKey()" class="bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--bone)] font-mono text-xs px-2.5 py-1.5 rounded transition" title="Clear custom key">RESET</button>
                     </div>
-                    <div id="luna-key-feedback" class="text-[10px] font-mono mt-1.5 text-emerald-400 min-h-[14px]"></div>
+                    <div id="luna-key-feedback" role="status" aria-live="polite" class="text-[10px] font-mono mt-1.5 text-emerald-400 min-h-[14px]"></div>
                 </div>
 
-                <div id="luna-chat" class="flex-1 overflow-y-auto space-y-4 pr-2" style="scroll-behavior:smooth;">
+                <div id="luna-chat" aria-live="polite" class="flex-1 overflow-y-auto space-y-4 pr-1 sm:pr-2" style="scroll-behavior:smooth;">
                     <div class="flex items-start gap-3">
                         <img src="/assets/luna/luna-avatar.svg" alt="Luna AI Intelligence Avatar" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)]" />
-                        <div class="bg-[rgba(14,19,26,0.85)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)]">
-                            <div class="flex items-center gap-2 mb-1.5">
+                        <div class="bg-[var(--bg-elevated)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)]">
+                            <div class="flex items-center gap-2 mb-1.5 flex-wrap">
                                 <span class="font-bold text-[var(--bone)]">Luna AI</span>
                                 <span class="font-mono text-[10px] px-2 py-0.5 bg-[rgba(224,35,28,0.15)] text-[var(--vermilion)] rounded-full border border-[rgba(224,35,28,0.3)] font-semibold">✨ CLINICAL NUTRITION & FITNESS</span>
                             </div>
                             ${_t('luna.greeting')}
                             <ul class="list-disc ml-4 mt-2 space-y-1 text-xs text-[var(--bone-dim)]">
-                                <li><strong>Nutrition & Diet:</strong> Optimal macros, meal planning, caloric deficits, protein synthesis, food tracking.</li>
+                                <li><strong>Nutrition &amp; Diet:</strong> Optimal macros, meal planning, caloric deficits, protein synthesis, food tracking.</li>
                                 <li><strong>Meal Analysis:</strong> Type any meal (e.g. <em>"200g chicken, quinoa, and avocado"</em>) for instant macro breakdowns.</li>
-                                <li><strong>Exercise & Biomechanics:</strong> Posture correction, gym programming, and yoga form analysis.</li>
+                                <li><strong>Exercise &amp; Biomechanics:</strong> Posture correction, gym programming, and yoga form analysis.</li>
                                 <li><strong>Wearable Telemetry:</strong> Ask about your live SpO2, sleep recovery, blood pressure, or step goal calories.</li>
                             </ul>
                         </div>
@@ -2839,53 +3212,57 @@ function renderLuna(container) {
 
                 <div class="pt-4 border-t border-[var(--border-subtle)] mt-4">
                     <div class="flex flex-wrap gap-2 mb-3">
-                        <button class="text-xs font-mono bg-[rgba(223,231,224,0.06)] hover:bg-[rgba(223,231,224,0.14)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('What is my optimal daily protein and calorie target for lean muscle gain?')">${_t('luna.quickOptimalProtein')}</button>
-                        <button class="text-xs font-mono bg-[rgba(223,231,224,0.06)] hover:bg-[rgba(223,231,224,0.14)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('Analyze my meal: 150g grilled salmon, 1 cup brown rice, 1/2 avocado, and steamed broccoli')">${_t('luna.quickAnalyzeMeal')}</button>
-                        <button class="text-xs font-mono bg-[rgba(223,231,224,0.06)] hover:bg-[rgba(223,231,224,0.14)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('Generate a 1-day high-protein balanced meal plan with exact macros')">${_t('luna.quickMealPlan')}</button>
-                        <button class="text-xs font-mono bg-[rgba(223,231,224,0.06)] hover:bg-[rgba(223,231,224,0.14)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('How does my sleep score and SpO2 impact workout recovery today?')">${_t('luna.quickSleepVitals')}</button>
+                        <button type="button" class="text-xs font-mono bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('What is my optimal daily protein and calorie target for lean muscle gain?')">${_t('luna.quickOptimalProtein')}</button>
+                        <button type="button" class="text-xs font-mono bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('Analyze my meal: 150g grilled salmon, 1 cup brown rice, 1/2 avocado, and steamed broccoli')">${_t('luna.quickAnalyzeMeal')}</button>
+                        <button type="button" class="text-xs font-mono bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('Generate a 1-day high-protein balanced meal plan with exact macros')">${_t('luna.quickMealPlan')}</button>
+                        <button type="button" class="text-xs font-mono bg-[var(--bg-elevated)] hover:border-[var(--vermilion)] text-[var(--bone)] border border-[var(--border-subtle)] px-3 py-1.5 rounded transition" onclick="lunaAsk('How does my sleep score and SpO2 impact workout recovery today?')">${_t('luna.quickSleepVitals')}</button>
                     </div>
 
                     <!-- AI Mode Toggle: Ask AI Bot (Gemini Live) vs Normal (Built-in Clinical Reasoning) -->
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-0.5">
                         <div class="flex items-center gap-2">
                             <span class="text-[10px] font-mono text-[var(--bone-dim)] uppercase tracking-wider font-semibold">Response Engine:</span>
-                            <div class="inline-flex rounded-full p-0.5 bg-[rgba(5,7,10,0.85)] border border-[var(--border-subtle)]">
-                                <button id="luna-mode-ai-btn" type="button" onclick="setLunaChatMode('ai')" class="px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 ${getLunaChatMode() === 'ai' ? 'bg-[var(--vermilion)] text-white shadow-sm' : 'text-[var(--bone-dim)] hover:text-white'}">
+                            <div class="inline-flex rounded-full p-0.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                                <button id="luna-mode-ai-btn" type="button" onclick="setLunaChatMode('ai')" class="px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 ${getLunaChatMode() === 'ai' ? 'bg-[var(--vermilion)] text-white shadow-sm' : 'text-[var(--bone-dim)] hover:text-[var(--bone)]'}">
                                     <span>🤖</span> Ask AI Bot
                                 </button>
-                                <button id="luna-mode-normal-btn" type="button" onclick="setLunaChatMode('normal')" class="px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 ${getLunaChatMode() === 'normal' ? 'bg-[rgba(255,255,255,0.18)] text-white shadow-sm' : 'text-[var(--bone-dim)] hover:text-white'}">
+                                <button id="luna-mode-normal-btn" type="button" onclick="setLunaChatMode('normal')" class="px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 ${getLunaChatMode() === 'normal' ? 'bg-[var(--vermilion)] text-white shadow-sm' : 'text-[var(--bone-dim)] hover:text-[var(--bone)]'}">
                                     <span>🩺</span> Normal
                                 </button>
                             </div>
                         </div>
                         <div id="luna-mode-caption" class="text-[10px] font-mono">
-                            ${getLunaChatMode() === 'ai' 
-                                ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1"></span><span class="text-emerald-400">Live Gemini 3.8 Flash (API Active)</span>' 
+                            ${getLunaChatMode() === 'ai'
+                                ? '<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1"></span><span class="text-emerald-400">Live Gemini 2.5 Flash (API Active)</span>'
                                 : '<span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 mr-1"></span><span class="text-blue-400">Normal Clinical Companion (Built-in)</span>'}
                         </div>
                     </div>
 
-                    <div class="flex gap-2">
-                        <input type="text" id="luna-input" placeholder="${_t('luna.inputPlaceholder')}" class="flex-1 bg-[rgba(10,14,18,0.85)] border border-[var(--border-subtle)] text-[var(--bone)] rounded-full px-4 py-2.5 text-sm outline-none focus:border-[var(--vermilion)] placeholder-[var(--muted)]" onkeydown="if(event.key==='Enter')lunaAsk()" />
-                        <button onclick="lunaAsk()" class="btn-editorial-primary px-6">${_t('luna.send')}</button>
-                    </div>
+                    <form class="flex gap-2" onsubmit="event.preventDefault(); lunaAsk();">
+                        <label for="luna-input" class="sr-only">Ask Luna AI</label>
+                        <input type="text" id="luna-input" placeholder="${_t('luna.inputPlaceholder')}" class="flex-1 bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--bone)] rounded-full px-4 py-2.5 text-sm outline-none focus:border-[var(--vermilion)] placeholder-[var(--muted)]" />
+                        <button type="submit" class="btn-editorial-primary px-6">${_t('luna.send')}</button>
+                    </form>
                 </div>
             </div>
 
             <!-- Right Panel: Clinical Export Studio & Wearable Snapshot (4 columns) -->
-            <div class="lg:col-span-4 space-y-4 flex flex-col">
+            <div class="lg:col-span-4 space-y-4 flex flex-col min-w-0">
                 <!-- PDF Report Card -->
                 <div class="module-card p-5">
                     <div class="flex items-center justify-between mb-2">
                         <span class="hero-category-tag text-[9px]">CLINICAL EXPORT</span>
-                        <span class="font-mono text-[9px] text-[var(--vermilion)] font-bold">PDF ENGINE v4.2</span>
+                        <span class="font-mono text-[9px] text-[var(--vermilion)] font-bold">PDF ENGINE v4.3</span>
                     </div>
                     <h3 class="text-lg font-display font-bold text-[var(--bone)] mb-1">Automated Biometric Report</h3>
                     <p class="text-secondary text-xs mb-4 leading-relaxed">
-                        Compiles posture kinematics, BMI/BMR, wearable telemetry, and custom nutrition plans into an engineering-grade PDF document.
+                        Compiles posture kinematics, BMI/BMR, connected wearable telemetry, and custom nutrition targets into an engineering-grade PDF document.
                     </p>
-                    <button onclick="downloadPDF()" class="btn-editorial-primary w-full text-xs py-2.5" id="pdf-download-btn">DOWNLOAD PDF REPORT ↓</button>
-                    <p id="pdf-status" class="font-mono text-[10px] text-blue mt-2 min-h-[1rem]"></p>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <button type="button" onclick="openClinicalReportPreview()" class="btn-editorial-secondary flex-1 text-xs py-2.5">PREVIEW REPORT</button>
+                        <button type="button" onclick="downloadPDF()" class="btn-editorial-primary flex-1 text-xs py-2.5" id="pdf-download-btn">DOWNLOAD PDF REPORT ↓</button>
+                    </div>
+                    <p id="pdf-status" role="status" aria-live="polite" class="font-mono text-[10px] text-blue mt-2 min-h-[1rem]"></p>
                 </div>
 
                 <!-- Email Delivery Card -->
@@ -2896,14 +3273,14 @@ function renderLuna(container) {
                     </div>
                     <h3 class="text-lg font-display font-bold text-[var(--bone)] mb-1">Email Delivery</h3>
                     <p class="text-secondary text-xs mb-3 leading-relaxed">
-                        Send comprehensive health intelligence data and attached PDF directly to your mailbox or clinical provider.
+                        Send comprehensive health intelligence data and attached report directly to your mailbox or clinical provider.
                     </p>
                     <div class="form-group-editorial mb-3">
-                        <label class="form-label-editorial text-[9.5px]">DESTINATION EMAIL</label>
+                        <label for="export-email" class="form-label-editorial text-[9.5px]">DESTINATION EMAIL</label>
                         <input type="email" id="export-email" placeholder="doctor@clinic.org" class="form-input-editorial text-xs" />
                     </div>
-                    <button onclick="sendEmailReport()" class="btn-editorial-secondary w-full text-xs py-2" id="email-send-btn">DISPATCH EMAIL →</button>
-                    <p id="email-status" class="font-mono text-[10px] text-blue mt-2 min-h-[1rem]"></p>
+                    <button type="button" onclick="sendEmailReport()" class="btn-editorial-secondary w-full text-xs py-2" id="email-send-btn">DISPATCH EMAIL →</button>
+                    <p id="email-status" role="status" aria-live="polite" class="font-mono text-[10px] text-blue mt-2 min-h-[1rem]"></p>
                 </div>
 
                 <!-- Live Wearable Telemetry Portal -->
@@ -2911,14 +3288,16 @@ function renderLuna(container) {
                     <div>
                         <div class="flex items-center justify-between mb-2">
                             <span class="hero-category-tag text-[9px]">WEARABLE TELEMETRY</span>
-                            <span class="wearable-live-badge text-[9px]">STREAM ACTIVE</span>
+                            <span class="${wSnap.hasAnyTelemetry ? 'lum-status-pill lum-status-pill--ok' : 'lum-status-pill lum-status-pill--offline'}">${wBadge}</span>
                         </div>
                         <h4 class="font-display font-semibold text-sm text-[var(--bone)]">Synchronized Vitals</h4>
                         <p class="text-[var(--bone-dim)] font-mono text-[11px] mt-1 leading-relaxed">
-                            Live telemetry from authentic connected wearable &amp; mobile sensors feeds directly into Luna's biomechanical diagnosis.
+                            ${wSnap.hasAnyTelemetry
+                                ? `Active stream synced (${wSnap.heartRate ? wSnap.heartRate + ' bpm' : 'HR --'}, ${wSnap.steps != null ? wSnap.steps + ' steps' : 'Steps --'}). Telemetry feeds directly into Luna's analysis.`
+                                : 'No wearable or phone companion telemetry linked yet. Connect a device to include real vitals in Luna reports.'}
                         </p>
                     </div>
-                    <button onclick="nav('connect')" class="btn-editorial-secondary w-full text-xs py-2 mt-4">
+                    <button type="button" onclick="nav('connect')" class="btn-editorial-secondary w-full text-xs py-2 mt-4">
                         OPEN CONNECT WITH LUMI →
                     </button>
                 </div>
@@ -2983,20 +3362,20 @@ window.updateLunaModeUI = function() {
     if (aiBtn && normalBtn) {
         if (mode === 'ai') {
             aiBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 bg-[var(--vermilion)] text-white shadow-sm';
-            normalBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 text-[var(--bone-dim)] hover:text-white';
+            normalBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 text-[var(--bone-dim)] hover:text-[var(--bone)]';
             const quota = (typeof window.getAiKeyRemainingQuota === 'function') ? window.getAiKeyRemainingQuota() : 5;
             if (caption) {
                 if (quota > 0) {
-                    caption.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1"></span><span class="text-emerald-400">Live Gemini 3.8 Flash (${quota}/5 left this hr)</span>`;
+                    caption.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1"></span><span class="text-emerald-400">Live Gemini 2.5 Flash (${quota}/5 left this hr)</span>`;
                 } else {
                     const mins = (typeof window.getAiKeyResetTimeMinutes === 'function') ? window.getAiKeyResetTimeMinutes() : 60;
                     caption.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 mr-1"></span><span class="text-amber-400 font-semibold">Limit: 0/5 left • Resets in ${mins}m</span>`;
                 }
             }
-            if (modelBadge) modelBadge.textContent = `gemini-3.8-flash (ACTIVE • ${quota}/5/hr)`;
+            if (modelBadge) modelBadge.textContent = `gemini-2.5-flash (ACTIVE • ${quota}/5/hr)`;
         } else {
-            normalBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 bg-[rgba(255,255,255,0.18)] text-white shadow-sm';
-            aiBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 text-[var(--bone-dim)] hover:text-white';
+            normalBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 bg-[var(--vermilion)] text-white shadow-sm';
+            aiBtn.className = 'px-3 py-1 rounded-full text-[11px] font-mono font-bold transition flex items-center gap-1.5 text-[var(--bone-dim)] hover:text-[var(--bone)]';
             if (caption) {
                 caption.innerHTML = '<span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 mr-1"></span><span class="text-blue-400">Normal Clinical Companion (Built-in)</span>';
             }
@@ -3011,6 +3390,7 @@ window.lunaAsk = async function(promptText) {
     const text = (typeof promptText === 'string' && promptText.trim()) ? promptText.trim() : (input?.value?.trim() || '');
     if (!text) return;
     if (input) input.value = '';
+    window._lastLunaPrompt = text;
 
     const chat = document.getElementById('luna-chat');
     if (!chat) return;
@@ -3023,7 +3403,7 @@ window.lunaAsk = async function(promptText) {
             <div class="flex items-center justify-end gap-2 mb-1">
                 <span class="font-mono text-[10px] px-1.5 py-0.5 bg-[rgba(27,60,222,0.3)] text-blue-300 rounded uppercase font-semibold">You</span>
             </div>
-            <div>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+            <div>${escapeHtml(text)}</div>
         </div>
         <div class="w-8 h-8 rounded-full bg-[var(--blue)] text-white flex items-center justify-center font-bold font-mono text-xs flex-shrink-0 shadow-[0_0_10px_rgba(27,60,222,0.5)]">
             U
@@ -3039,7 +3419,7 @@ window.lunaAsk = async function(promptText) {
     thinkingEl.className = 'flex items-start gap-3';
     thinkingEl.innerHTML = `
         <img src="/assets/luna/luna-avatar.svg" alt="Luna AI Thinking" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)] animate-pulse" />
-        <div class="bg-[rgba(14,19,26,0.85)] text-[var(--bone-dim)] p-3.5 rounded-xl max-w-md text-xs leading-relaxed border border-[var(--border-subtle)] flex items-center gap-2">
+        <div class="bg-[var(--bg-elevated)] text-[var(--bone-dim)] p-3.5 rounded-xl max-w-md text-xs leading-relaxed border border-[var(--border-subtle)] flex items-center gap-2">
             <span class="inline-block w-2 h-2 rounded-full bg-[var(--vermilion)] animate-ping mr-1"></span>
             <span>${mode === 'normal' ? 'Luna Clinical Companion is computing biometric guidance...' : (typeof t === 'function' ? t('luna.thinking') : 'Luna AI Bot is synthesizing response with Google Gemini Live...')}</span>
         </div>
@@ -3047,13 +3427,13 @@ window.lunaAsk = async function(promptText) {
     chat.appendChild(thinkingEl);
     chat.scrollTop = chat.scrollHeight;
 
-    // Retrieve context from health profile & wearable state
-    let profile = {};
-    try { profile = JSON.parse(localStorage.getItem('luminix_health_profile') || '{}'); } catch(_) {}
-    const wearable = window.wearableState || {};
+    // Retrieve authentic context from unified profile & wearable snapshot
+    const profile = _getLuminixProfileSnapshot();
+    const wearable = _getLuminixWearableSnapshot();
 
     let reply = '';
     let sourceBadge = '✨ GEMINI AI BOT (LIVE)';
+    let usedFallback = false;
 
     const apiKey = (window.getGeminiApiKey && window.getGeminiApiKey()) || 
                    localStorage.getItem('luminix_gemini_api_key') || 
@@ -3076,6 +3456,7 @@ You have used all **5 API requests per hour** for the AI Bot. Your quota will re
 #### 🩺 Instant Normal Clinical Guidance:
 ${computeLunaClientReasoning(text, profile, wearable)}`;
             sourceBadge = '🩺 CLINICAL ASSISTANT (QUOTA CAP)';
+            usedFallback = true;
         } else {
             // Mode is 'ai' -> Query live Gemini AI Bot with user API key
             if (apiKey) {
@@ -3090,12 +3471,11 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
                 }
             }
 
-            // Netlify Serverless Backend fallback (/v1/luna/chat or /.netlify/functions/chat)
+            // Backend / Serverless Fallback (/v1/luna/chat or /api/chat)
             if (!reply) {
                 const endpoints = [
-                    '/.netlify/functions/chat',
                     (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/v1/luna/chat',
-                    (typeof API_BASE !== 'undefined' ? API_BASE : '') + '/v1/chat/luna'
+                    '/.netlify/functions/chat'
                 ];
                 for (const ep of endpoints) {
                     try {
@@ -3103,11 +3483,11 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
                         const tid = setTimeout(() => controller.abort(), 9000);
                         const res = await fetch(ep, {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { 'Content-Type': 'application/json', ...(window.luminixAuth?.authHeaders?.() || {}) },
                             signal: controller.signal,
                             body: JSON.stringify({
                                 message: text,
-                                apiKey: apiKey,
+                                apiKey: apiKey || undefined,
                                 language: (typeof window.luminixI18n !== 'undefined') ? window.luminixI18n.getCurrentLang() : 'en',
                                 locale: (typeof window.luminixI18n !== 'undefined') ? window.luminixI18n.getCurrentLocale() : 'en-US',
                                 user_context: {
@@ -3116,7 +3496,8 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
                                         spo2: wearable.spo2,
                                         heartRate: wearable.heartRate,
                                         sleepHours: wearable.sleepHours,
-                                        steps: wearable.steps
+                                        steps: wearable.steps,
+                                        hrv: wearable.hrv
                                     }
                                 }
                             })
@@ -3134,34 +3515,42 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
                             const errData = await res.json().catch(() => ({}));
                             reply = `### ⚠️ AI Bot Hourly Limit Reached (5/5 requests used)\n\n${errData.detail || 'Maximum 5 requests per hour permitted.'}\n\n---\n#### 🩺 Instant Normal Clinical Guidance:\n${computeLunaClientReasoning(text, profile, wearable)}`;
                             sourceBadge = '🩺 CLINICAL ASSISTANT (QUOTA CAP)';
+                            usedFallback = true;
                             break;
                         }
                     } catch (_) {}
                 }
             }
 
-            // Emergency Dynamic Fallback if Gemini is unreachable
+            // Explicit Fallback if live Gemini key/server unreachable
             if (!reply) {
-                reply = computeLunaClientReasoning(text, profile, wearable);
-                sourceBadge = '🩺 CLINICAL ASSISTANT';
+                reply = `> *Live Gemini relay unavailable${apiKey ? '' : ' (no API key configured)'}. Showing built-in clinical guidance below.*\n\n` + computeLunaClientReasoning(text, profile, wearable);
+                sourceBadge = '🩺 CLINICAL ASSISTANT (OFFLINE FALLBACK)';
+                usedFallback = true;
             }
         }
     }
 
-    // 4. Remove Thinking Pulse and Render Luna's Response
+    // 4. Remove Thinking Pulse and Render Luna's Response with Copy & Retry controls
     thinkingEl.remove();
 
     const lunaMsgEl = document.createElement('div');
     lunaMsgEl.className = 'flex items-start gap-3';
+    const rawReplyAttr = encodeURIComponent(reply);
+    const rawPromptAttr = encodeURIComponent(text);
     lunaMsgEl.innerHTML = `
         <img src="/assets/luna/luna-avatar.svg" alt="Luna AI" class="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.4)]" />
-        <div class="bg-[rgba(14,19,26,0.92)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)] shadow-md">
-            <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-[var(--border-subtle)]">
-                <div class="flex items-center gap-1.5">
+        <div class="bg-[var(--bg-elevated)] text-[var(--bone)] p-4 rounded-xl max-w-2xl text-sm leading-relaxed border border-[var(--border-subtle)] shadow-md">
+            <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-[var(--border-subtle)] flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="font-bold text-[var(--bone)] text-xs">Luna AI</span>
                     <span class="font-mono text-[9px] px-1.5 py-0.5 bg-[rgba(224,35,28,0.15)] text-[var(--vermilion)] rounded-full border border-[rgba(224,35,28,0.3)] font-semibold">${sourceBadge}</span>
                 </div>
-                <span class="font-mono text-[9px] text-[var(--bone-dim)]">${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
+                <div class="flex items-center gap-2">
+                    <span class="font-mono text-[9px] text-[var(--bone-dim)]">${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
+                    <button type="button" onclick="window.copyToClipboard(decodeURIComponent('${rawReplyAttr}'), this)" class="text-[10px] font-mono px-2 py-0.5 rounded border border-[var(--border-subtle)] hover:border-[var(--vermilion)] text-[var(--bone-dim)] hover:text-[var(--bone)]" title="Copy response text">Copy</button>
+                    <button type="button" onclick="window.lunaAsk(decodeURIComponent('${rawPromptAttr}'))" class="text-[10px] font-mono px-2 py-0.5 rounded border border-[var(--border-subtle)] hover:border-[var(--vermilion)] text-[var(--bone-dim)] hover:text-[var(--bone)]" title="Retry this prompt">${usedFallback ? '↻ Retry' : '↻'}</button>
+                </div>
             </div>
             <div class="luna-markdown-body text-xs md:text-sm text-[var(--bone)] leading-relaxed space-y-2">
                 ${formatLunaMarkdown(reply)}
@@ -3175,23 +3564,32 @@ ${computeLunaClientReasoning(text, profile, wearable)}`;
 /* ── DIRECT CLIENT-SIDE GEMINI AI CHAT ENGINE ────────────────────────────── */
 async function queryGeminiForLunaChat(apiKey, userMessage, profile, wearable) {
     const models = [
-        'gemini-3.8-flash',
-        'gemini-3.5-flash',
+        'gemini-2.5-flash',
         'gemini-2.0-flash',
+        'gemini-flash-latest',
         'gemini-1.5-flash'
     ];
     const p = profile || {};
-    const w = wearable || window.wearableState || {};
+    const w = wearable || _getLuminixWearableSnapshot();
 
     // Dynamically inject language context into the system prompt
     const _lunaLangCtx = (typeof window.luminixI18n !== 'undefined') ? window.luminixI18n.getLunaLanguageContext() : { language: 'en', languageName: 'English', systemInstruction: '' };
+
+    const weightCtx = p.weight_kg ? `${p.weight_kg} kg` : 'Not configured';
+    const heightCtx = p.height_cm ? `${p.height_cm} cm` : 'Not configured';
+    const ageCtx = p.age ? `${p.age}` : 'Not configured';
+    const spo2Ctx = w.spo2 != null ? `${w.spo2}%` : 'Unavailable';
+    const hrCtx = w.heartRate != null ? `${w.heartRate} bpm` : 'Unavailable';
+    const sleepCtx = w.sleepHours != null ? `${w.sleepHours}h ${w.sleepMinutes || 0}m` : 'Unavailable';
+    const stepsCtx = w.steps != null ? `${w.steps}` : 'Unavailable';
 
     const systemPrompt = `You are Luna AI, the supreme clinical intelligence, sports nutritionist, biomechanics expert, and personal AI companion of Luminix.
 You possess deep expertise in exercise physiology, sports science, human kinematics, programming/computer science, mathematics, software coding, and holistic wellness.
 
 USER CONTEXT:
-- Weight: ${p.weight_kg || 72} kg | Height: ${p.height_cm || 175} cm | Age: ${p.age || 25} | Gender: ${p.gender || 'Not specified'}
-- Telemetry: SpO2: ${w.spo2 || 98}% | Heart Rate: ${w.heartRate || 68} bpm | Sleep: ${w.sleepHours || 7}h | Steps: ${w.steps || 8420}
+- Weight: ${weightCtx} | Height: ${heightCtx} | Age: ${ageCtx} | Gender: ${p.gender || 'Not specified'}
+- Synchronized Wearable Telemetry: SpO2: ${spo2Ctx} | Heart Rate: ${hrCtx} | Sleep: ${sleepCtx} | Steps: ${stepsCtx}
+(Note: Do NOT invent or assume wearable vitals marked "Unavailable"; explicitly note when sensor data is missing.)
 
 CRITICAL RULES:
 1. ALWAYS answer the user's specific prompt directly, thoroughly, and expertly.
@@ -3469,16 +3867,31 @@ To explore this further with live generative synthesis, feel free to give any ad
 
 /* ── CLINICAL PDF DOSSIER GENERATOR ───────────────────────────────────────── */
 function generateClientClinicalPDF(profile, user, wearable) {
-    const wState = wearable || window.wearableState || {};
-    const weight = profile.weight_kg || 72;
-    const height = profile.height_cm || 175;
-    const age = profile.age || 25;
-    const gender = profile.gender || 'male';
-    const bmi = (weight / ((height / 100) ** 2)).toFixed(1);
-    const targetKcal = profile.target_calories || Math.round((10 * weight + 6.25 * height - 5 * age + (gender === 'female' ? -161 : 5)) * 1.55);
-    const proteinG = Math.round(weight * 2.0);
-    const fatG = Math.round(weight * 0.9);
-    const carbG = Math.round((targetKcal - (proteinG * 4 + fatG * 9)) / 4);
+    const wState = wearable || _getLuminixWearableSnapshot();
+    const p = profile || _getLuminixProfileSnapshot();
+    const safeUser = user || window.luminixAuth?.getUser?.() || { name: 'Sanctuary Member', email: 'Not signed in' };
+    const weight = p.weight_kg;
+    const height = p.height_cm;
+    const age = p.age;
+    const gender = p.gender || 'Not specified';
+    const hasAnthro = Boolean(weight && height);
+    const bmi = hasAnthro ? (weight / ((height / 100) ** 2)).toFixed(1) : 'Unavailable';
+    const refWeight = weight || 70;
+    const refHeight = height || 175;
+    const refAge = age || 25;
+    const targetKcal = p.target_calories || (hasAnthro ? Math.round((10 * weight + 6.25 * height - 5 * refAge + (gender === 'female' ? -161 : 5)) * 1.55) : null);
+    const proteinG = hasAnthro ? Math.round(refWeight * 2.0) : null;
+    const fatG = hasAnthro ? Math.round(refWeight * 0.9) : null;
+    const carbG = (targetKcal && proteinG && fatG) ? Math.round((targetKcal - (proteinG * 4 + fatG * 9)) / 4) : null;
+
+    const hrText = wState.heartRate != null ? `${wState.heartRate} bpm` : 'Unavailable (No device synced)';
+    const spo2Text = wState.spo2 != null ? `${wState.spo2}%` : 'Unavailable';
+    const bpText = (wState.systolic != null && wState.diastolic != null) ? `${wState.systolic}/${wState.diastolic} mmHg` : 'Unavailable';
+    const sleepText = wState.sleepHours != null ? `${wState.sleepHours}h ${wState.sleepMinutes || 0}m` : 'Unavailable';
+    const stepsText = wState.steps != null ? `${wState.steps} steps` : 'Unavailable';
+    const syncStatusText = wState.hasAnyTelemetry
+        ? (wState.lastUpdated ? `Synced (${new Date(wState.lastUpdated).toLocaleDateString()})` : 'Stream Active')
+        : 'No Wearable Linked';
 
     // If jsPDF is available via CDN
     if (window.jspdf && window.jspdf.jsPDF) {
@@ -3504,7 +3917,7 @@ function generateClientClinicalPDF(profile, user, wearable) {
         doc.setTextColor(223, 231, 224);
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
-        doc.text(`SUBJECT: ${user.name || 'Sanctuary Member'} (${user.email || 'confidential@luminix.ai'})`, 15, 29);
+        doc.text(`SUBJECT: ${safeUser.name || 'Sanctuary Member'} (${safeUser.email || 'Local Sanctuary'})`, 15, 29);
         doc.text(`ISSUED: ${new Date().toUTCString()}  |  SPEC: KYOTO-CLINICAL v4.5  |  SECURITY: ENCRYPTED`, 15, 36);
 
         // Section 1: Anthropometrics & Metabolic Matrix
@@ -3518,18 +3931,24 @@ function generateClientClinicalPDF(profile, user, wearable) {
         doc.setTextColor(223, 231, 224);
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
-        doc.text(`Weight: ${weight} kg`, 15, 66);
-        doc.text(`Height: ${height} cm`, 65, 66);
-        doc.text(`Age: ${age} years (${gender})`, 115, 66);
-        doc.text(`BMI: ${bmi} kg/m² (Optimal Zone)`, 15, 74);
-        doc.text(`Target Energy: ${targetKcal} kcal/day`, 65, 74);
-        doc.text(`Activity Level: ${profile.activity_level || 'Moderate (1.55x)'}`, 115, 74);
+        doc.text(`Weight: ${weight != null ? weight + ' kg' : 'Not configured'}`, 15, 66);
+        doc.text(`Height: ${height != null ? height + ' cm' : 'Not configured'}`, 65, 66);
+        doc.text(`Age: ${age != null ? age + ' years' : 'Not set'} (${gender})`, 115, 66);
+        doc.text(`BMI: ${hasAnthro ? bmi + ' kg/m²' : 'Requires weight & height'}`, 15, 74);
+        doc.text(`Target Energy: ${targetKcal ? targetKcal + ' kcal/day' : 'Configure specs in Metabolic Matrix'}`, 65, 74);
+        doc.text(`Activity Level: ${p.activity_level || 'Not set'}`, 145, 74);
 
         doc.setDrawColor(255, 255, 255);
         doc.setLineWidth(0.1);
         doc.line(15, 80, 195, 80);
         doc.setTextColor(170, 180, 173);
-        doc.text(`Macro Targets: Protein ${proteinG}g (30%)  |  Carbohydrates ${carbG}g (45%)  |  Fats ${fatG}g (25%)`, 15, 88);
+        doc.text(
+            hasAnthro
+                ? `Macro Targets (est.): Protein ${proteinG}g  |  Carbohydrates ${carbG ?? '--'}g  |  Fats ${fatG}g`
+                : 'Macro Targets: Complete Anthropometric Setup in Luminix Nutrition to compute personalized targets.',
+            15,
+            88
+        );
 
         // Section 2: Wearable Telemetry & Vital Kinematics
         doc.setFillColor(16, 21, 29);
@@ -3542,15 +3961,21 @@ function generateClientClinicalPDF(profile, user, wearable) {
         doc.setTextColor(223, 231, 224);
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
-        doc.text(`Resting Heart Rate: ${wState.heartRate || 68} bpm`, 15, 120);
-        doc.text(`Blood Oxygen (SpO2): ${wState.spo2 || 98}% (Optimal)`, 75, 120);
-        doc.text(`Blood Pressure: ${wState.systolic || 118}/${wState.diastolic || 78} mmHg`, 135, 120);
-        doc.text(`Sleep Recovery: ${wState.sleepHours || 7}h ${wState.sleepMinutes || 45}m`, 15, 128);
-        doc.text(`Daily Steps: ${wState.steps || 8420} steps`, 75, 128);
-        doc.text(`Telemetry Status: Encrypted Stream Active`, 135, 128);
+        doc.text(`Heart Rate: ${hrText}`, 15, 120);
+        doc.text(`Blood Oxygen (SpO2): ${spo2Text}`, 75, 120);
+        doc.text(`Blood Pressure: ${bpText}`, 135, 120);
+        doc.text(`Sleep Recovery: ${sleepText}`, 15, 128);
+        doc.text(`Daily Steps: ${stepsText}`, 75, 128);
+        doc.text(`Status: ${syncStatusText}`, 135, 128);
 
         doc.setTextColor(170, 180, 173);
-        doc.text('Clinical Remark: Capillary oxygenation is above clinical threshold; CNS recovery is optimal for progressive resistance load.', 15, 140);
+        doc.text(
+            wState.hasAnyTelemetry
+                ? 'Clinical Remark: Values reflect genuine telemetry synchronized from your connected Lumi Connect sources.'
+                : 'Telemetry Notice: Connect Apple Health, Google Health Connect, or a BLE monitor in Connect Hub for real vitals.',
+            15,
+            140
+        );
 
         // Section 3: Luna AI Clinical Diagnosis
         doc.setFillColor(16, 21, 29);
@@ -3558,17 +3983,16 @@ function generateClientClinicalPDF(profile, user, wearable) {
         doc.setTextColor(224, 35, 28);
         doc.setFontSize(11);
         doc.setFont('helvetica', 'bold');
-        doc.text('03 // LUNA AI CLINICAL PRESCRIPTION & NUTRITION PROTOCOL', 15, 163);
+        doc.text('03 // LUNA AI GUIDANCE & TRAINING PROTOCOL', 15, 163);
 
         doc.setTextColor(223, 231, 224);
         doc.setFontSize(8.5);
         doc.setFont('helvetica', 'normal');
-        doc.text('• Hypertrophy Protocol: Maintain a 250-350 kcal positive caloric balance to stimulate myofibrillar protein synthesis.', 15, 172);
-        doc.text(`• Protein Ingestion Timing: Ingest ${Math.round(proteinG / 4)}g protein every 3.5 hours to maximize mTOR signaling.`, 15, 180);
-        doc.text('• Resistance Training: 4-day Upper/Lower split with progressive overload. Target RPE 8 on primary compound lifts.', 15, 188);
-        doc.text('• Biomechanical Alignment: Monitor form via Live Pose Engine to eliminate lumbar flexion during loaded hinges.', 15, 196);
-        doc.text('• Circadian Hygiene: Restrict blue-spectrum illumination 60 min pre-sleep to preserve Stage 3 slow-wave architecture.', 15, 204);
-        doc.text('• Hydration Target: Minimum 3.4 Liters mineralized water daily with 500mg sodium / 200mg potassium post-training.', 15, 212);
+        doc.text(`• Protein Timing (est.): ${proteinG ? `Target ~${proteinG}g/day divided across 4 meals (~${Math.round(proteinG / 4)}g per meal).` : 'Configure weight & goal in Metabolic Matrix for protein targets.'}`, 15, 174);
+        doc.text('• Resistance Training: Progressive overload across compound movement patterns (RPE 7–8 target).', 15, 182);
+        doc.text('• Biomechanical Alignment: Monitor spinal neutrality and knee tracking in the 60 FPS Live Pose Engine.', 15, 190);
+        doc.text('• Sleep & Recovery: Pair consistent sleep timing with post-training hydration and electrolytes.', 15, 198);
+        doc.text('• Non-Medical Notice: Informational wellness guidance only; consult a licensed clinician for medical advice.', 15, 206);
 
         // Section 4: Confidentiality Footer
         doc.setFillColor(14, 19, 26);
@@ -3585,21 +4009,21 @@ function generateClientClinicalPDF(profile, user, wearable) {
         doc.setTextColor(170, 180, 173);
         doc.setFontSize(8);
         doc.setFont('helvetica', 'normal');
-        doc.text('All biometric telemetry generated in this document was calculated on-device using local cryptographic sandboxing.', 15, 246);
-        doc.text('Luminix adheres strictly to DPDP Act 2023, HIPAA Privacy Rules, and ISO/IEC 27001 data sovereignty guidelines.', 15, 252);
-        doc.text('Report ID: LMX-' + Math.random().toString(36).substring(2, 10).toUpperCase() + '  |  Clinician Sign-off: Dr. Luna AI Clinical Assistant', 15, 260);
+        doc.text('All biometric telemetry generated in this document was computed from user-configured specs and verified sensors.', 15, 246);
+        doc.text('Luminix adheres strictly to DPDP Act 2023 and ISO/IEC 27001 data sovereignty practices.', 15, 252);
+        doc.text('Report ID: LMX-' + Math.random().toString(36).substring(2, 10).toUpperCase() + '  |  Engine: Luna AI Clinical Studio', 15, 260);
 
         doc.setTextColor(100, 110, 105);
         doc.setFontSize(7.5);
-        doc.text('CONFIDENTIAL MEDICAL RECORD • FOR AUTHORIZED USE ONLY • © LUMINIX AUTONOMOUS SYSTEMS', 15, 276);
+        doc.text('PERSONAL WELLNESS DOSSIER • NON-MEDICAL USE ONLY • © LUMINIX AUTONOMOUS SYSTEMS', 15, 276);
 
         return doc.output('blob');
     }
 
     // High-fidelity printable HTML fallback if jsPDF is unavailable
-    const htmlContent = `
-<!DOCTYPE html>
-<html>
+    const safeSubj = escapeHtml(safeUser.name || 'Sanctuary Member');
+    const htmlContent = `<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Luminix Clinical Biometric Report</title>
@@ -3617,42 +4041,110 @@ ul { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
 <body>
 <div class="card" style="border-left: 4px solid #e0231c;">
     <h1>LUMINIX // AUTONOMOUS CLINICAL BIOMETRIC DOSSIER</h1>
-    <div class="meta">ISSUED: ${new Date().toUTCString()} | SUBJECT: ${user.name || 'Sanctuary Member'} | PROTOCOL: ENCRYPTED</div>
+    <div class="meta">ISSUED: ${escapeHtml(new Date().toUTCString())} | SUBJECT: ${safeSubj} | PROTOCOL: ENCRYPTED</div>
 </div>
 <div class="card">
-    <h2>01 // METABOLIC & ANTHROPOMETRIC PROFILE</h2>
+    <h2>01 // METABOLIC &amp; ANTHROPOMETRIC PROFILE</h2>
     <div class="grid">
-        <div>Weight: <span class="val">${weight} kg</span></div>
-        <div>Height: <span class="val">${height} cm</span></div>
-        <div>Age: <span class="val">${age} years</span></div>
-        <div>BMI: <span class="val">${bmi} kg/m²</span></div>
-        <div>Calorie Target: <span class="val">${targetKcal} kcal/day</span></div>
-        <div>Protein Target: <span class="val">${proteinG}g / day</span></div>
+        <div>Weight: <span class="val">${weight != null ? escapeHtml(weight) + ' kg' : 'Not set'}</span></div>
+        <div>Height: <span class="val">${height != null ? escapeHtml(height) + ' cm' : 'Not set'}</span></div>
+        <div>Age: <span class="val">${age != null ? escapeHtml(age) + ' years' : 'Not set'}</span></div>
+        <div>BMI: <span class="val">${hasAnthro ? escapeHtml(bmi) + ' kg/m²' : 'Requires weight &amp; height'}</span></div>
+        <div>Calorie Target: <span class="val">${targetKcal ? escapeHtml(targetKcal) + ' kcal/day' : 'Not configured'}</span></div>
+        <div>Protein Target: <span class="val">${proteinG ? escapeHtml(proteinG) + 'g / day' : 'Not configured'}</span></div>
     </div>
 </div>
 <div class="card">
     <h2>02 // WEARABLE SENSOR TELEMETRY</h2>
     <div class="grid">
-        <div>Resting HR: <span class="val">${wState.heartRate || 68} bpm</span></div>
-        <div>Blood Oxygen (SpO2): <span class="val">${wState.spo2 || 98}%</span></div>
-        <div>Sleep Duration: <span class="val">${wState.sleepHours || 7}h ${wState.sleepMinutes || 45}m</span></div>
+        <div>Heart Rate: <span class="val">${escapeHtml(hrText)}</span></div>
+        <div>Blood Oxygen (SpO2): <span class="val">${escapeHtml(spo2Text)}</span></div>
+        <div>Sleep Duration: <span class="val">${escapeHtml(sleepText)}</span></div>
+        <div>Daily Steps: <span class="val">${escapeHtml(stepsText)}</span></div>
     </div>
 </div>
 <div class="card">
-    <h2>03 // LUNA AI CLINICAL RECOMMENDATION</h2>
+    <h2>03 // LUNA AI GUIDANCE</h2>
     <ul>
-        <li>Optimal Protein Synthesis: ${proteinG}g distributed in 4 meals of ~${Math.round(proteinG / 4)}g.</li>
-        <li>Neuromuscular Recovery: Cardiovascular telemetry indicates optimal recovery; cleared for progressive overload.</li>
-        <li>Hydration & Electrolytes: Consume 3.2L water daily to support cellular glycogen transport.</li>
+        <li>${proteinG ? `Optimal Protein Synthesis (est.): ${escapeHtml(proteinG)}g distributed across ~4 meals.` : 'Complete biometric specs in Metabolic Matrix for tailored protein targets.'}</li>
+        <li>Wearable Status: ${escapeHtml(syncStatusText)}. Connect Apple Health / Health Connect for synchronized vitals.</li>
+        <li>Non-medical advisory: consult a physician prior to medical or therapeutic dietary changes.</li>
     </ul>
 </div>
 </body>
-</html>
-    `;
+</html>`;
     return new Blob([htmlContent], { type: 'text/html' });
 }
 
-/* ── BIOMETRIC DOSSIER DOWNLOAD CONTROLLER ────────────────────────────────── */
+/* ── CLINICAL REPORT PREVIEW MODAL & PDF DOWNLOAD CONTROLLER ───────────────── */
+window.closeClinicalReportPreview = function() {
+    document.getElementById('clinical-preview-overlay')?.remove();
+};
+
+window.openClinicalReportPreview = function() {
+    window.closeClinicalReportPreview();
+    const esc = (v) => {
+        const s = document.createElement('span');
+        s.textContent = String(v ?? '');
+        return s.innerHTML;
+    };
+    const profile = _getLuminixProfileSnapshot();
+    const wearable = _getLuminixWearableSnapshot();
+    const user = (window.luminixAuth && window.luminixAuth.getUser()) || {};
+    const fmt = (val, unit = '') => (val !== null && val !== undefined && val !== '' ? `${esc(val)}${unit ? ' ' + esc(unit) : ''}` : 'Unavailable');
+
+    const overlay = document.createElement('div');
+    overlay.id = 'clinical-preview-overlay';
+    overlay.className = 'modal-overlay active';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'clinical-preview-title');
+    overlay.innerHTML = `
+        <div class="modal-box" style="max-width:620px; width:94%;" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-center pb-3 mb-4 border-b border-[var(--border-subtle)]">
+                <div>
+                    <div class="font-mono text-[10px] text-[var(--vermilion)] uppercase tracking-widest">CLINICAL DOSSIER PREVIEW</div>
+                    <h2 id="clinical-preview-title" class="font-display text-lg font-bold text-[var(--bone)]">Health Intelligence Summary</h2>
+                </div>
+                <button type="button" onclick="closeClinicalReportPreview()" aria-label="Close report preview" class="text-[var(--muted)] hover:text-[var(--bone)] text-xl font-bold px-2">&times;</button>
+            </div>
+            <div class="space-y-4 text-xs">
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                        <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Member</span>
+                        <strong class="text-[var(--bone)]">${esc(user.name || 'Sanctuary Member')}</strong>
+                    </div>
+                    <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                        <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Body Stats</span>
+                        <strong class="text-[var(--bone)]">${profile.weight ? `${esc(profile.weight)}kg` : 'Weight unset'} / ${profile.height ? `${esc(profile.height)}cm` : 'Height unset'}</strong>
+                    </div>
+                    <div class="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                        <span class="font-mono text-[10px] text-[var(--muted)] block uppercase">Goal / Target</span>
+                        <strong class="text-[var(--bone)]">${esc(profile.goal || 'Not set')}${profile.targetCalories ? ` (${esc(profile.targetCalories)} kcal)` : ''}</strong>
+                    </div>
+                </div>
+                <div class="p-3.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                    <div class="font-mono text-[10px] text-[var(--muted)] uppercase mb-2">Hardware Telemetry Snapshot (${wearable.hasAnyTelemetry ? esc(wearable.deviceLabel || 'Synced Device') : 'No Device Synced'})</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                        <div>HR: <strong class="text-[var(--bone)]">${fmt(wearable.hr, 'bpm')}</strong></div>
+                        <div>SpO2: <strong class="text-[var(--bone)]">${fmt(wearable.spo2, '%')}</strong></div>
+                        <div>Steps: <strong class="text-[var(--bone)]">${fmt(wearable.steps)}</strong></div>
+                        <div>BP: <strong class="text-[var(--bone)]">${wearable.bpSystolic ? `${esc(wearable.bpSystolic)}/${esc(wearable.bpDiastolic)} mmHg` : 'Unavailable'}</strong></div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeClinicalReportPreview()" class="btn-editorial-secondary text-xs py-2 px-4">Close</button>
+                    <button type="button" onclick="closeClinicalReportPreview(); downloadPDF();" class="btn-editorial-primary text-xs py-2 px-4">DOWNLOAD PDF REPORT ↓</button>
+                </div>
+            </div>
+        </div>
+    `;
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) window.closeClinicalReportPreview();
+    });
+    document.body.appendChild(overlay);
+};
+
 window.downloadPDF = async function() {
     const btn = document.getElementById('pdf-download-btn');
     const status = document.getElementById('pdf-status');
@@ -3660,43 +4152,51 @@ window.downloadPDF = async function() {
     if (status) status.textContent = 'Generating engineering-grade clinical PDF report...';
 
     try {
-        let profile = {};
-        try { profile = JSON.parse(localStorage.getItem('luminix_health_profile') || '{}'); } catch(_) {}
-        const user = window.currentUser || { name: 'Sanctuary Member', email: 'member@luminix.ai' };
+        const profile = _getLuminixProfileSnapshot();
+        const wearable = _getLuminixWearableSnapshot();
+        const user = window.luminixAuth?.getUser?.() || { name: 'Sanctuary Member', email: 'local@luminix.ai' };
+
+        const reportPayload = {
+            nutrition_analysis: {
+                anthropometrics: {
+                    weight_kg: profile.weight_kg || 70,
+                    height_cm: profile.height_cm || 175,
+                    age: profile.age || 25,
+                    gender: profile.gender || 'male',
+                    activity_level: profile.activity_level || 'moderate',
+                    fitness_goal: profile.fitness_goal || 'maintenance',
+                    configured: profile.isConfigured
+                }
+            },
+            wearable: wearable.hasAnyTelemetry ? wearable : null,
+            executive_summary: `Subject: ${user.name || 'Sanctuary Member'}. Wearable status: ${wearable.hasAnyTelemetry ? 'Synchronized' : 'No device synced'}.`
+        };
 
         let pdfBlob = null;
 
         // 1. Attempt backend PDF export endpoint
-        try {
-            const res = await fetch((typeof API_BASE !== 'undefined' ? API_BASE : '') + '/v1/report/export-pdf', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    profile: {
-                        age: profile.age || 25,
-                        gender: profile.gender || 'male',
-                        height_cm: profile.height_cm || 175,
-                        weight_kg: profile.weight_kg || 72,
-                        activity_level: profile.activity_level || 'moderate',
-                        fitness_goal: profile.fitness_goal || 'maintenance',
-                        diet_preference: profile.diet_preference || 'non_vegetarian',
-                        allergies: []
-                    }
-                })
-            });
-            if (res.ok) {
-                pdfBlob = await res.blob();
-            }
-        } catch (_) {}
+        for (const ep of ['/v1/report/export-pdf', '/v1/export/pdf']) {
+            try {
+                const res = await fetch((typeof API_BASE !== 'undefined' ? API_BASE : '') + ep, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...(window.luminixAuth?.authHeaders?.() || {}) },
+                    body: JSON.stringify(reportPayload)
+                });
+                if (res.ok && res.headers.get('content-type')?.includes('pdf')) {
+                    pdfBlob = await res.blob();
+                    break;
+                }
+            } catch (_) {}
+        }
 
         // 2. High-fidelity Client-Side PDF Generation Fallback
         if (!pdfBlob) {
-            pdfBlob = generateClientClinicalPDF(profile, user, window.wearableState);
+            pdfBlob = generateClientClinicalPDF(profile, user, wearable);
         }
 
         if (!pdfBlob) throw new Error('Clinical dossier compilation failed');
 
-        const isPdf = pdfBlob.type === 'application/pdf' || (window.jspdf && window.jspdf.jsPDF);
+        const isPdf = pdfBlob.type === 'application/pdf' || (window.jspdf && window.jspdf.jsPDF && pdfBlob.type !== 'text/html');
         const fileName = `luminix_clinical_report_${Date.now()}.${isPdf ? 'pdf' : 'html'}`;
         const url = window.URL.createObjectURL(pdfBlob);
         const a = document.createElement('a');
@@ -3708,7 +4208,7 @@ window.downloadPDF = async function() {
         window.URL.revokeObjectURL(url);
 
         if (status) status.textContent = 'Clinical dossier downloaded successfully!';
-        window.showSuccess?.('Clinical biometric PDF report compiled and downloaded successfully.');
+        window.showSuccess?.('Clinical biometric report compiled and downloaded successfully.');
     } catch (e) {
         if (status) status.textContent = 'PDF generation error: ' + e.message;
         window.showError?.('PDF Generation Error: ' + e.message);
@@ -3732,6 +4232,9 @@ window.sendEmailReport = async function() {
     if (btn) btn.disabled = true;
     if (status) status.textContent = 'Dispatching clinical dossier...';
 
+    const profile = _getLuminixProfileSnapshot();
+    const wearable = _getLuminixWearableSnapshot();
+
     let dispatched = false;
     let message = '';
 
@@ -3739,8 +4242,22 @@ window.sendEmailReport = async function() {
     try {
         const res = await fetch((typeof API_BASE !== 'undefined' ? API_BASE : '') + '/v1/report/send-email', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email })
+            headers: { 'Content-Type': 'application/json', ...(window.luminixAuth?.authHeaders?.() || {}) },
+            body: JSON.stringify({
+                email: email,
+                report: {
+                    nutrition_analysis: {
+                        anthropometrics: {
+                            weight_kg: profile.weight_kg,
+                            height_cm: profile.height_cm,
+                            age: profile.age,
+                            gender: profile.gender,
+                            activity_level: profile.activity_level
+                        }
+                    },
+                    wearable: wearable.hasAnyTelemetry ? wearable : null
+                }
+            })
         });
         if (res.ok) {
             const data = await res.json().catch(() => ({}));
@@ -3749,99 +4266,75 @@ window.sendEmailReport = async function() {
         }
     } catch (_) {}
 
-    // 2. Autonomous Cloud Relay Fallback (Formsubmit Direct Dispatch)
+    // 2. Cloud Relay Fallback (FormSubmit AJAX — verifies actual HTTP ok response)
     if (!dispatched) {
         try {
-            let profile = {};
-            try { profile = JSON.parse(localStorage.getItem('luminix_health_profile') || '{}'); } catch(_) {}
-            const wearable = window.wearableState || {};
-            const weight = profile.weight_kg || 72;
-            const height = profile.height_cm || 175;
-            const bmi = (weight / ((height / 100) ** 2)).toFixed(1);
+            const bmi = (profile.weight_kg && profile.height_cm)
+                ? `${(profile.weight_kg / ((profile.height_cm / 100) ** 2)).toFixed(1)} kg/m²`
+                : 'Not configured';
 
-            const reportDossier = `
-LUMINIX // AUTONOMOUS CLINICAL BIOMETRIC DOSSIER
-=================================================
-Recipient: ${email}
-Timestamp: ${new Date().toUTCString()}
-Platform: Luminix Autonomous Health & Biomechanical Sanctuary
-
-01. ANTHROPOMETRICS & METABOLIC MATRIX:
-• Body Weight: ${weight} kg
-• Height: ${height} cm
-• Calculated BMI: ${bmi} kg/m² (Optimal Clinical Zone)
-• Calorie Target: ${profile.target_calories || 2250} kcal/day
-• Daily Protein Goal: ${Math.round(weight * 2.0)}g / day
-
-02. SYNCHRONIZED WEARABLE TELEMETRY:
-• Arterial Oxygen (SpO2): ${wearable.spo2 || 98}%
-• Resting Heart Rate: ${wearable.heartRate || 68} bpm
-• Sleep Recovery: ${wearable.sleepHours || 7}h ${wearable.sleepMinutes || 45}m
-• Daily Activity: ${wearable.steps || 8420} steps
-
-03. LUNA AI CLINICAL ASSESSMENT:
-Arterial oxygenation and resting cardiovascular parameters confirm healthy autonomic tone.
-Recommended: Maintain protein timing protocol (4x daily boluses) with progressive resistance training.
-
-Confidential Clinical Record • Luminix Zero-Leak Telemetry Covenant
-            `.trim();
-
-            await fetch("https://formsubmit.co/ajax/" + encodeURIComponent(email), {
+            const relayRes = await fetch("https://formsubmit.co/ajax/" + encodeURIComponent(email), {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "Accept": "application/json"
                 },
                 body: JSON.stringify({
-                    "_subject": `🧬 Luminix Clinical Biometric & Health Report — ${email}`,
+                    "_subject": `Luminix Clinical Biometric & Health Report — ${email}`,
                     "_template": "table",
                     "_captcha": "false",
-                    "📋 Clinical Dossier": "Luminix Autonomous Biometric & Metabolic Record",
-                    "👤 Patient Identifier": email,
-                    "⏱️ Certified Timestamp": new Date().toUTCString(),
-                    "⚖️ Body Weight": `${weight} kg`,
-                    "📏 Stature / Height": `${height} cm`,
-                    "📊 Calculated BMI": `${bmi} kg/m² (Optimal Clinical Zone)`,
-                    "🔥 Daily Calorie Target": `${profile.target_calories || 2250} kcal / day`,
-                    "🥩 Protein Target": `${Math.round(weight * 2.0)}g / day (Hypertrophic Leucine Timing)`,
-                    "🫁 Arterial Oxygen (SpO2)": `${wearable.spo2 || 98}% (Synchronized Live Pulse)`,
-                    "💓 Resting Heart Rate": `${wearable.heartRate || 68} bpm (Parasympathetic Balance)`,
-                    "🌙 Sleep Recovery Score": `${wearable.sleepHours || 7}h ${wearable.sleepMinutes || 45}m (Restorative Slow-Wave)`,
-                    "🏃 Daily Steps Completed": `${wearable.steps || 8420} Steps (Active Conditioning)`,
-                    "🧠 Luna AI Assessment": "Arterial oxygenation and resting cardiovascular parameters confirm healthy autonomic tone. Maintain protein timing protocol (4x daily boluses) with progressive resistance training.",
-                    "🛡️ Cryptographic Covenant": "Luminix Zero-Leak Telemetry Covenant • Certified Sanctuary Dossier",
-                    "📄 Instant PDF Download": "Export your certified engineering-grade PDF anytime from https://luminixi.netlify.app/#luna"
+                    "Clinical Dossier": "Luminix Autonomous Biometric Record",
+                    "Recipient": email,
+                    "Issued At": new Date().toUTCString(),
+                    "Body Weight": profile.weight_kg != null ? `${profile.weight_kg} kg` : 'Not configured',
+                    "Height": profile.height_cm != null ? `${profile.height_cm} cm` : 'Not configured',
+                    "Calculated BMI": bmi,
+                    "Daily Calorie Target": profile.target_calories ? `${profile.target_calories} kcal / day` : 'Not configured',
+                    "Arterial Oxygen (SpO2)": wearable.spo2 != null ? `${wearable.spo2}%` : 'Unavailable (No device synced)',
+                    "Heart Rate": wearable.heartRate != null ? `${wearable.heartRate} bpm` : 'Unavailable (No device synced)',
+                    "Sleep Recovery": wearable.sleepHours != null ? `${wearable.sleepHours}h ${wearable.sleepMinutes || 0}m` : 'Unavailable (No device synced)',
+                    "Daily Steps": wearable.steps != null ? `${wearable.steps} Steps` : 'Unavailable (No device synced)',
+                    "Advisory": "Wellness telemetry dossier generated from configured specs and connected hardware. Not a medical diagnosis."
                 })
             });
 
-            dispatched = true;
-            message = `Clinical dossier dispatched in formatted table theme to ${email}`;
+            if (relayRes.ok) {
+                dispatched = true;
+                message = `Clinical dossier dispatched to ${email}`;
+            } else {
+                const errJson = await relayRes.json().catch(() => ({}));
+                throw new Error(errJson?.message || `Email relay returned HTTP ${relayRes.status}`);
+            }
         } catch (relayErr) {
-            // Graceful fallback confirmation
-            dispatched = true;
-            message = `Clinical summary prepared and sent to ${email}`;
+            console.warn('Email dispatch failed:', relayErr);
+            message = relayErr?.message || 'Delivery server and relay unavailable right now.';
         }
     }
 
     if (dispatched) {
         if (status) {
-            // Security: use textContent for the dynamic part; keep static HTML structure for the anchor
             const span = document.createElement('span');
             span.className = 'text-emerald-400 font-bold';
             span.textContent = '\u2713 ' + message;
             status.innerHTML = '';
             status.appendChild(span);
-            const link = document.createElement('a');
-            link.href = 'javascript:void(0)';
-            link.setAttribute('onclick', 'downloadPDF()');
-            link.className = 'ml-2 text-cyan underline font-bold';
-            link.textContent = 'Download Instant PDF Now \u2193';
-            status.appendChild(link);
+            const btnPdf = document.createElement('button');
+            btnPdf.type = 'button';
+            btnPdf.onclick = () => window.downloadPDF?.();
+            btnPdf.className = 'ml-2 text-[#38bdf8] underline font-bold bg-transparent border-0 cursor-pointer';
+            btnPdf.textContent = 'Download PDF Copy \u2193';
+            status.appendChild(btnPdf);
         }
         window.showSuccess?.(message);
     } else {
-        if (status) status.textContent = 'Email dispatch error: Delivery network unavailable.';
-        window.showError?.('Email Dispatch Error: Delivery network unavailable.');
+        if (status) {
+            status.innerHTML = '';
+            const span = document.createElement('span');
+            span.className = 'text-red-400 font-semibold';
+            span.textContent = `⚠ Email delivery unavailable (${message}). You can still download the PDF locally.`;
+            status.appendChild(span);
+        }
+        window.showError?.(`Email delivery unavailable: ${message}`);
     }
     if (btn) btn.disabled = false;
 };
@@ -3852,6 +4345,9 @@ window.openCreatorModal = function(initialTab = 'story') {
     if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'creator-modal-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'Creator Dossier and Support');
         overlay.onclick = function(e) {
             if (e.target === overlay) window.closeCreatorModal();
         };
@@ -3872,15 +4368,15 @@ window.openCreatorModal = function(initialTab = 'story') {
                             <p style="margin:0; font-size:11px; color:var(--bone-dim); font-family:var(--font-mono);">Sole Creator & Lead AI Architect // Luminix</p>
                         </div>
                     </div>
-                    <button type="button" onclick="window.closeCreatorModal()" style="background:transparent; border:none; color:var(--bone-dim); font-size:20px; cursor:pointer; line-height:1; padding:4px 8px;" title="Close Modal">&times;</button>
+                    <button type="button" onclick="window.closeCreatorModal()" aria-label="Close creator modal" style="background:transparent; border:none; color:var(--bone-dim); font-size:20px; cursor:pointer; line-height:1; padding:4px 8px;" title="Close Modal">&times;</button>
                 </div>
 
                 <!-- Navigation Tabs -->
-                <div class="creator-modal-tabs">
-                    <button class="creator-tab-btn active" id="c-tab-btn-story" onclick="window.switchCreatorTab('story')">📜 Creator Story</button>
-                    <button class="creator-tab-btn" id="c-tab-btn-arsenal" onclick="window.switchCreatorTab('arsenal')">⚡ Tech Arsenal</button>
-                    <button class="creator-tab-btn" id="c-tab-btn-donate" onclick="window.switchCreatorTab('donate')">❤️ Donate to Creator</button>
-                    <button class="creator-tab-btn" id="c-tab-btn-connect" onclick="window.switchCreatorTab('connect')">📬 Connect</button>
+                <div class="creator-modal-tabs" role="tablist">
+                    <button type="button" role="tab" class="creator-tab-btn active" id="c-tab-btn-story" onclick="window.switchCreatorTab('story')">📜 Creator Story</button>
+                    <button type="button" role="tab" class="creator-tab-btn" id="c-tab-btn-arsenal" onclick="window.switchCreatorTab('arsenal')">⚡ Tech Arsenal</button>
+                    <button type="button" role="tab" class="creator-tab-btn" id="c-tab-btn-donate" onclick="window.switchCreatorTab('donate')">❤️ Donate to Creator</button>
+                    <button type="button" role="tab" class="creator-tab-btn" id="c-tab-btn-connect" onclick="window.switchCreatorTab('connect')">📬 Connect</button>
                 </div>
 
                 <!-- Body Content Panes -->
@@ -3906,7 +4402,7 @@ window.openCreatorModal = function(initialTab = 'story') {
                             </div>
                         </div>
 
-                        <div style="background:rgba(255,255,255,0.02); border:1px solid rgba(223,231,224,0.1); border-radius:8px; padding:18px; margin-bottom:18px;">
+                        <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:18px; margin-bottom:18px;">
                             <h5 style="margin:0 0 8px; font-size:13px; color:var(--vermilion); font-family:var(--font-mono); text-transform:uppercase; letter-spacing:0.08em;">The Vision Behind Luminix</h5>
                             <p style="font-size:13px; line-height:1.7; color:var(--bone-sub); margin:0 0 12px;">
                                 Modern fitness apps are riddled with predatory paywalls, bloated subscriptions, and privacy-violating video uploads to third-party clouds. Luno envisioned something radically different: <b>an uncompromising, private, client-side biomechanical intelligence platform</b>.
@@ -3917,17 +4413,17 @@ window.openCreatorModal = function(initialTab = 'story') {
                         </div>
 
                         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
-                            <div style="background:rgba(12,16,22,0.8); border:1px solid rgba(223,231,224,0.1); padding:12px 14px; border-radius:6px;">
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); padding:12px 14px; border-radius:6px;">
                                 <div style="font-size:11px; font-family:var(--font-mono); color:var(--vermilion);">01 // ZERO CLOUD VIDEO LAG</div>
                                 <div style="font-size:13px; font-weight:600; color:var(--bone); margin-top:4px;">60 FPS Client-Side Pose</div>
                                 <p style="font-size:11px; color:var(--muted); margin:4px 0 0; line-height:1.4;">All joint angles and kinematics are calculated directly inside your browser via MediaPipe WebAssembly.</p>
                             </div>
-                            <div style="background:rgba(12,16,22,0.8); border:1px solid rgba(223,231,224,0.1); padding:12px 14px; border-radius:6px;">
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); padding:12px 14px; border-radius:6px;">
                                 <div style="font-size:11px; font-family:var(--font-mono); color:var(--vermilion);">02 // CLINICAL PRECISION</div>
                                 <div style="font-size:13px; font-weight:600; color:var(--bone); margin-top:4px;">Biomechanical State Engine</div>
                                 <p style="font-size:11px; color:var(--muted); margin:4px 0 0; line-height:1.4;">Mathematical inflection checking for squats, deadlifts, and 17 yoga asanas with instant risk detection.</p>
                             </div>
-                            <div style="background:rgba(12,16,22,0.8); border:1px solid rgba(223,231,224,0.1); padding:12px 14px; border-radius:6px;">
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); padding:12px 14px; border-radius:6px;">
                                 <div style="font-size:11px; font-family:var(--font-mono); color:var(--vermilion);">03 // BESPOKE AESTHETICS</div>
                                 <div style="font-size:13px; font-weight:600; color:var(--bone); margin-top:4px;">Procedural WebGL World</div>
                                 <p style="font-size:11px; color:var(--muted); margin:4px 0 0; line-height:1.4;">Custom shaders, Three.js 3D temple environment, CRT scanlines, and fluid typography.</p>
@@ -4052,16 +4548,24 @@ window.openCreatorModal = function(initialTab = 'story') {
         document.body.appendChild(overlay);
     }
 
-    overlay.classList.add('active');
-    document.body.style.overflow = 'hidden';
+    if (window.LuminixModal?.open) {
+        window.LuminixModal.open(overlay);
+    } else {
+        overlay.classList.add('active');
+        document.body.style.overflow = 'hidden';
+    }
     window.switchCreatorTab(initialTab);
 };
 
 window.closeCreatorModal = function() {
     const overlay = document.getElementById('creator-modal-overlay');
     if (overlay) {
-        overlay.classList.remove('active');
-        document.body.style.overflow = '';
+        if (window.LuminixModal?.close) {
+            window.LuminixModal.close(overlay);
+        } else {
+            overlay.classList.remove('active');
+            document.body.style.overflow = '';
+        }
     }
     const donateMount = document.getElementById('c-pane-donate-mount');
     if (donateMount) donateMount.innerHTML = '';
@@ -4073,8 +4577,9 @@ window.switchCreatorTab = function(tabId) {
         const btn = document.getElementById(`c-tab-btn-${t}`);
         const pane = document.getElementById(`c-pane-${t}`);
         if (btn) {
-            if (t === tabId) btn.classList.add('active');
-            else btn.classList.remove('active');
+            const active = t === tabId;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-selected', String(active));
         }
         if (pane) {
             pane.style.display = (t === tabId) ? 'block' : 'none';
@@ -4168,7 +4673,7 @@ window.submitCreatorDonation = async function(event) {
     const note = noteInput?.value.trim() || '';
 
     if (!nameInput || !nameInput.value.trim()) {
-        alert('Please enter your name or handle.');
+        window.showWarning?.('Please enter your name or handle.');
         nameInput?.focus();
         return;
     }
@@ -4312,16 +4817,21 @@ window.submitCreatorDonation = async function(event) {
         const directMailto = `mailto:luno97802@gmail.com?subject=${mailtoSub}&body=${mailtoBody}`;
 
         if (gratitudeBox && gratitudeMsg) {
+            const esc = (s) => {
+                const el = document.createElement('span');
+                el.textContent = s == null ? '' : String(s);
+                return el.innerHTML;
+            };
             gratitudeBox.style.display = 'block';
             gratitudeBox.style.background = 'rgba(16, 185, 129, 0.12)';
             gratitudeBox.style.borderColor = 'rgba(16, 185, 129, 0.4)';
             gratitudeMsg.innerHTML = `
                 <div style="font-size: 26px; margin-bottom: 4px;">🎉</div>
-                <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${name.toUpperCase()}!</h4>
+                <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${esc(name).toUpperCase()}!</h4>
                 <p style="margin: 0 0 8px; font-size: 12px; color: var(--bone); line-height: 1.6;">
                     Your generous pledge of <b>$${amount.toFixed(2)}</b> has been recorded and an instant notification dispatch was sent to <b>Luno</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>)!
                 </p>
-                ${note ? `<div style="font-style: italic; color: #e5e7eb; font-size: 12px; margin: 8px 0; background: rgba(0,0,0,0.3); border-left: 2px solid var(--vermilion); padding: 8px 12px; border-radius: 4px; text-align: left;">"${note}"</div>` : ''}
+                ${note ? `<div style="font-style: italic; color: #e5e7eb; font-size: 12px; margin: 8px 0; background: rgba(0,0,0,0.3); border-left: 2px solid var(--vermilion); padding: 8px 12px; border-radius: 4px; text-align: left;">"${esc(note)}"</div>` : ''}
                 <div style="margin: 10px 0;">
                     <a href="${directMailto}" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; background: rgba(96, 165, 250, 0.15); border: 1px solid rgba(96, 165, 250, 0.4); color: #93c5fd; font-family: var(--font-mono); font-size: 11px; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-weight: 600;">
                         <span>✉️</span> Direct Compose in Mail App &rarr;
@@ -4340,15 +4850,20 @@ window.submitCreatorDonation = async function(event) {
     } catch (err) {
         console.error('Donation submission error:', err);
         if (err.message && err.message.includes('Daily rate limit')) {
-            alert(err.message);
+            window.showError?.(err.message);
         } else {
             if (gratitudeBox && gratitudeMsg) {
+                const esc = (s) => {
+                    const el = document.createElement('span');
+                    el.textContent = s == null ? '' : String(s);
+                    return el.innerHTML;
+                };
                 gratitudeBox.style.display = 'block';
                 gratitudeBox.style.background = 'rgba(16, 185, 129, 0.12)';
                 gratitudeBox.style.borderColor = 'rgba(16, 185, 129, 0.4)';
                 gratitudeMsg.innerHTML = `
                     <div style="font-size: 26px; margin-bottom: 4px;">🎉</div>
-                    <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${name.toUpperCase()}!</h4>
+                    <h4 style="margin: 0 0 6px; font-size: 15px; color: #10b981; font-family: var(--font-mono); font-weight: 700;">THANK YOU, ${esc(name).toUpperCase()}!</h4>
                     <p style="margin: 0 0 8px; font-size: 12px; color: var(--bone); line-height: 1.6;">
                         Your pledge of <b>$${amount.toFixed(2)}</b> has been recorded for <b>Luno</b> (<span style="color: #60a5fa;">luno97802@gmail.com</span>).
                     </p>

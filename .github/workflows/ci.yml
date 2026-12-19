@@ -21,15 +21,27 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: Install Dependencies
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest httpx
 
-      - name: Run Test Suite
+      - name: Run Python Backend & Security Test Suite
         env:
           JWT_SECRET_KEY: ci-test-secret-key-32-chars-long-value
           GEMINI_API_KEY: ""
         run: |
           pytest tests/ -v
+
+      - name: Run Frontend Transition, Mobile Bridge, JS Syntax & i18n Checks
+        run: |
+          node --test tests/*.mjs
+          for f in frontend/*.js frontend/functions/*.js; do node --check "$f"; done
+          (cd mobile/LuminixMobile && npm test && npm run syntax-check)
+          python -c "import json, pathlib; [json.loads(p.read_text(encoding='utf-8')) for p in list(pathlib.Path('frontend/locales').rglob('*.json')) + list(pathlib.Path('frontend/languages').glob('*.json'))]"

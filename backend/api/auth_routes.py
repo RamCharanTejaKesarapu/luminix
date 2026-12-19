@@ -10,7 +10,10 @@ Includes:
 
 from __future__ import annotations
 
+import logging
 import os
+
+_auth_logger = logging.getLogger("luminix.auth")
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -109,6 +112,12 @@ class ChangePasswordRequest(BaseModel):
             elif values.get("current_password") and not values.get("old_password"):
                 values["old_password"] = values["current_password"]
         return values
+
+    @model_validator(mode="after")
+    def require_current_password(self) -> "ChangePasswordRequest":
+        if not (self.current_password or self.old_password):
+            raise ValueError("current_password or old_password is required.")
+        return self
 
 
 class DeleteAccountRequest(BaseModel):
@@ -653,10 +662,60 @@ async def github_callback(
 # ── Real OAuth Account Synchronization & Persistence ─────────────────────────
 
 @router.post("/oauth-sync")
-def oauth_sync(req: OAuthSyncRequest, request: Request, response: Response) -> AuthResponse:
+def oauth_sync(
+    req: OAuthSyncRequest,
+    request: Request,
+    response: Response,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+) -> AuthResponse:
     """Synchronizes real OAuth user (from Google or GitHub) into SQLite and Cloud Firestore."""
+    req_email = req.email.lower()
+    verified_via_session = bool(
+        current_user and str(getattr(current_user, "email", None) or (current_user.get("email") if isinstance(current_user, dict) else "")).lower() == req_email
+    )
+    verified_via_token = False
+
+    if req.id_token:
+        try:
+            from database.firebase_admin_service import is_firebase_ready
+
+            if is_firebase_ready():
+                from firebase_admin import auth as fb_auth
+
+                decoded = fb_auth.verify_id_token(req.id_token)
+            else:
+                from google.auth.transport import requests as google_requests
+                from google.oauth2 import id_token as google_id_token
+
+                project_id = os.getenv("FIREBASE_PROJECT_ID", "luminix-a0363")
+                decoded = google_id_token.verify_firebase_token(
+                    req.id_token,
+                    google_requests.Request(),
+                    audience=project_id,
+                )
+            token_email = str(decoded.get("email") or "").lower()
+            if token_email and token_email == req_email:
+                verified_via_token = True
+            else:
+                raise HTTPException(status_code=401, detail="OAuth token email mismatch.")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _auth_logger.warning("OAuth ID token verification failed: %s", exc)
+            raise HTTPException(status_code=401, detail="Invalid or expired OAuth ID token.") from exc
+
+    allow_dev_unverified = (
+        os.getenv("ALLOW_UNVERIFIED_OAUTH_SYNC") == "1"
+        and os.getenv("ENVIRONMENT", "production").lower() in ("development", "dev")
+    )
+    if not (verified_via_session or verified_via_token or allow_dev_unverified):
+        raise HTTPException(
+            status_code=401,
+            detail="Valid Firebase OAuth ID token required for account synchronization.",
+        )
+
     user = upsert_oauth_user(
-        email=req.email.lower(),
+        email=req_email,
         name=req.name or req.email.split("@")[0],
         provider=req.provider,
         provider_id=req.provider_id,
@@ -715,7 +774,9 @@ def firewall_status(
 @router.get("/firewall/logs")
 def firewall_logs(
     limit: int = 50,
-    _user: Dict[str, Any] = Depends(get_current_user),
+    user: Dict[str, Any] = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
-    """Returns recent security firewall logs and blocked threat events. Requires authentication."""
+    """Returns recent security firewall logs and blocked threat events. Requires admin role."""
+    if str(user.get("role") or "user").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Admin role required to inspect security firewall logs.")
     return get_recent_security_logs(limit=min(100, max(1, limit)))

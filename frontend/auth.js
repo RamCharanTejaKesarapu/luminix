@@ -292,19 +292,24 @@ window.luminixAuth = {
     },
 
     async forgotPassword(email) {
+        let res;
         try {
-            const res = await fetch('/v1/auth/forgot-password', {
+            res = await fetch('/v1/auth/forgot-password', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ email })
             });
-            if (res.ok) return await res.json();
-        } catch (_) {}
-        const devToken = "VAULT-" + Math.random().toString(36).substring(2, 10).toUpperCase();
-        return {
-            message: "Password recovery token generated for Sanctuary Vault.",
-            dev_reset_token: devToken
-        };
+        } catch (netErr) {
+            throw new Error('Unable to reach authentication server. Please check your connection and try again.');
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const err = new Error(data.detail || data.message || 'Unable to process password recovery request.');
+            err.status = res.status;
+            err.retryAfter = Number(res.headers.get('Retry-After')) || undefined;
+            throw err;
+        }
+        return data;
     },
 
     async resetPassword(token, newPassword) {
@@ -315,14 +320,11 @@ window.luminixAuth = {
                 body: JSON.stringify({ token, new_password: newPassword })
             });
             if (res.ok) return await res.json();
-        } catch (_) {}
-        const users = _getVaultUsers();
-        const hash = await _hashPassword(newPassword);
-        for (const k in users) {
-            users[k].passwordHash = hash;
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || 'Invalid or expired reset token.');
+        } catch (err) {
+            throw new Error(err?.message || 'Password reset requires a valid verified backend token.');
         }
-        _saveVaultUsers(users);
-        return { message: "Password updated successfully in Sanctuary Vault." };
     },
 
     async changePassword(oldPassword, newPassword) {
@@ -385,6 +387,9 @@ window.luminixAuth = {
             });
         } catch (_) {}
         this.clearSession();
+        if (typeof window !== 'undefined' && typeof window.closeUserProfileModal === 'function') {
+            window.closeUserProfileModal();
+        }
         localStorage.removeItem('luminix_sanctuary_personalized');
         localStorage.removeItem('luminix_guest_profile');
         sessionStorage.removeItem('luminix_onboarding_dismissed');
@@ -447,7 +452,7 @@ window.renderAuthView = async function() {
         githubConfigured = !!health.github_oauth_configured;
     } catch (_) {}
 
-    const _t = typeof t === 'function' ? t : (k) => k;
+    const _t = typeof t === 'function' ? t : (k, fb) => fb || k;
 
     main.innerHTML = `
         <div class="auth-page-editorial" id="auth-page-editorial">
@@ -472,24 +477,24 @@ window.renderAuthView = async function() {
                 </div>
 
                 <!-- Tabs -->
-                <div id="auth-tabs-header" class="flex border-b border-[var(--border-subtle)] mb-5">
-                    <button type="button" id="auth-tab-login" class="flex-1 py-2 font-mono text-xs uppercase font-bold text-[var(--vermilion)] border-b-2 border-[var(--vermilion)]" onclick="switchAuthTab('login')">${_t('auth.signIn', 'Sign In')}</button>
-                    <button type="button" id="auth-tab-register" class="flex-1 py-2 font-mono text-xs uppercase font-medium text-[var(--bone-dim)] hover:text-[var(--bone)]" onclick="switchAuthTab('register')">${_t('auth.register', 'Register')}</button>
+                <div id="auth-tabs-header" class="flex border-b border-[var(--border-subtle)] mb-5" role="tablist">
+                    <button type="button" role="tab" aria-selected="true" id="auth-tab-login" class="flex-1 py-2 font-mono text-xs uppercase font-bold text-[var(--vermilion)] border-b-2 border-[var(--vermilion)]" onclick="switchAuthTab('login')">${_t('auth.signIn', 'Sign In')}</button>
+                    <button type="button" role="tab" aria-selected="false" id="auth-tab-register" class="flex-1 py-2 font-mono text-xs uppercase font-medium text-[var(--bone-dim)] hover:text-[var(--bone)]" onclick="switchAuthTab('register')">${_t('auth.register', 'Register')}</button>
                 </div>
 
                 <!-- Email Login Form -->
                 <form id="auth-form-login" class="space-y-4" onsubmit="submitAuthLogin(event)">
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                        <label for="auth-email" class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
+                        <input type="email" id="auth-email" autocomplete="email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                     </div>
                     <div class="form-group-editorial">
                         <div class="flex justify-between items-center mb-1">
-                            <label class="form-label-editorial text-[10px] m-0">${_t('auth.password', 'PASSWORD').toUpperCase()}</label>
+                            <label for="auth-password" class="form-label-editorial text-[10px] m-0">${_t('auth.password', 'PASSWORD').toUpperCase()}</label>
                             <button type="button" onclick="switchAuthTab('forgot')" class="text-[10px] font-mono text-[var(--bone-dim)] hover:text-[var(--vermilion)] underline">${_t('auth.forgotPassword', 'Forgot?')}</button>
                         </div>
                         <div class="password-input-wrap">
-                            <input type="password" id="auth-password" required minlength="8" placeholder="••••••••" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                            <input type="password" id="auth-password" autocomplete="current-password" required minlength="8" placeholder="••••••••" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                             <button type="button" class="pw-toggle-btn" onclick="window.togglePasswordVisibility('auth-password', this)" aria-label="Toggle password visibility" title="Show/Hide password">
                                 <svg class="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 <svg class="eye-closed hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -504,17 +509,17 @@ window.renderAuthView = async function() {
                 <!-- Registration Form -->
                 <form id="auth-form-register" class="space-y-4 hidden" onsubmit="submitAuthRegister(event)">
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.fullName', 'FULL NAME')}</label>
-                        <input type="text" id="auth-name" placeholder="Alex Morgan" class="form-input-editorial">
+                        <label for="auth-name" class="form-label-editorial text-[10px]">${_t('auth.fullName', 'FULL NAME')}</label>
+                        <input type="text" id="auth-name" autocomplete="name" placeholder="Alex Morgan" class="form-input-editorial">
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-reg-email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                        <label for="auth-reg-email" class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
+                        <input type="email" id="auth-reg-email" autocomplete="email" required class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.createPassword', 'CREATE PASSWORD (MIN. 8 CHARS)')}</label>
+                        <label for="auth-reg-password" class="form-label-editorial text-[10px]">${_t('auth.createPassword', 'CREATE PASSWORD (MIN. 8 CHARS)')}</label>
                         <div class="password-input-wrap">
-                            <input type="password" id="auth-reg-password" required minlength="8" placeholder="Minimum 8 characters" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
+                            <input type="password" id="auth-reg-password" autocomplete="new-password" required minlength="8" placeholder="Minimum 8 characters" class="form-input-editorial" oninput="this.classList.remove('input-has-error')">
                             <button type="button" class="pw-toggle-btn" onclick="window.togglePasswordVisibility('auth-reg-password', this)" aria-label="Toggle password visibility" title="Show/Hide password">
                                 <svg class="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 <svg class="eye-closed hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -528,38 +533,42 @@ window.renderAuthView = async function() {
 
                 <!-- Forgot Password Form -->
                 <form id="auth-form-forgot" class="space-y-4 hidden" onsubmit="submitAuthForgot(event)">
-                    <div class="p-3 bg-neutral-900/50 border border-[var(--border-subtle)] rounded text-xs text-[var(--bone-dim)]">
+                    <div class="p-3 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded text-xs text-[var(--bone-dim)]">
                         ${_t('auth.forgotInstructions', 'Enter your registered email to request a secure password recovery token (valid for 15 minutes).')}
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
-                        <input type="email" id="auth-forgot-email" required class="form-input-editorial">
+                        <label for="auth-forgot-email" class="form-label-editorial text-[10px]">${_t('auth.email', 'EMAIL ADDRESS').toUpperCase()}</label>
+                        <input type="email" id="auth-forgot-email" autocomplete="email" required class="form-input-editorial">
                     </div>
                     <button type="submit" class="btn-editorial-primary w-full mt-2" id="auth-forgot-btn">
                         ${_t('auth.generateResetToken', 'GENERATE RESET TOKEN')} &rarr;
                     </button>
-                    <div class="text-center mt-2">
-                        <button type="button" onclick="switchAuthTab('login')" class="text-xs font-mono text-[var(--bone-dim)] hover:text-white underline">
+                    <div class="flex items-center justify-between text-center mt-2">
+                        <button type="button" onclick="switchAuthTab('login')" class="text-xs font-mono text-[var(--bone-dim)] hover:text-[var(--bone)] underline">
                             &larr; ${_t('auth.signIn', 'Return to Sign In')}
+                        </button>
+                        <button type="button" onclick="switchAuthTab('reset')" class="text-xs font-mono text-[var(--vermilion)] hover:underline">
+                            ${_t('auth.haveToken', 'I have a reset token')} &rarr;
                         </button>
                     </div>
                 </form>
 
                 <!-- Reset Password Form -->
                 <form id="auth-form-reset" class="space-y-4 hidden" onsubmit="submitAuthReset(event)">
-                    <div class="p-3 bg-neutral-900/50 border border-[var(--border-subtle)] rounded text-xs text-[var(--bone-dim)]">
+                    <div class="p-3 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded text-xs text-[var(--bone-dim)]">
                         ${_t('auth.resetInstructions', 'Enter your one-time reset token and your new secure password (minimum 8 characters).')}
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.resetToken', 'RESET TOKEN')}</label>
-                        <input type="text" id="auth-reset-token" required placeholder="Paste reset token here" class="form-input-editorial">
+                        <label for="auth-reset-token" class="form-label-editorial text-[10px]">${_t('auth.resetToken', 'RESET TOKEN')}</label>
+                        <input type="text" id="auth-reset-token" autocomplete="one-time-code" required placeholder="Paste reset token here" class="form-input-editorial">
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]">${_t('auth.newPassword', 'NEW PASSWORD (MIN. 8 CHARS)')}</label>
+                        <label for="auth-reset-password" class="form-label-editorial text-[10px]">${_t('auth.newPassword', 'NEW PASSWORD (MIN. 8 CHARS)')}</label>
                         <div class="password-input-wrap">
-                            <input type="password" id="auth-reset-password" required minlength="8" placeholder="••••••••" class="form-input-editorial">
+                            <input type="password" id="auth-reset-password" autocomplete="new-password" required minlength="8" placeholder="••••••••" class="form-input-editorial">
                             <button type="button" class="pw-toggle-btn" onclick="window.togglePasswordVisibility('auth-reset-password', this)" aria-label="Toggle password visibility" title="Show/Hide password">
-                                <svg class="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                <svg class="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                <svg class="eye-closed hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                             </button>
                         </div>
                     </div>
@@ -567,13 +576,13 @@ window.renderAuthView = async function() {
                         ${_t('auth.resetPassword', 'RESET PASSWORD')} &rarr;
                     </button>
                     <div class="text-center mt-2">
-                        <button type="button" onclick="switchAuthTab('login')" class="text-xs font-mono text-[var(--bone-dim)] hover:text-white underline">
+                        <button type="button" onclick="switchAuthTab('login')" class="text-xs font-mono text-[var(--bone-dim)] hover:text-[var(--bone)] underline">
                             &larr; ${_t('auth.signIn', 'Return to Sign In')}
                         </button>
                     </div>
                 </form>
 
-                <p id="auth-status" class="font-mono text-xs text-center mt-3 min-h-[1.2rem]"></p>
+                <p id="auth-status" role="status" aria-live="polite" class="font-mono text-xs text-center mt-3 min-h-[1.2rem]"></p>
 
                 <!-- OAuth Section -->
                 <div id="auth-oauth-section" class="relative my-5 text-center">
@@ -586,7 +595,7 @@ window.renderAuthView = async function() {
                 <div class="oauth-button-container">
                     <!-- Google Button -->
                     <button type="button" onclick="oauthLogin('google')" class="btn-oauth btn-oauth-google" id="btn-google-oauth">
-                        <svg viewBox="0 0 24 24" width="18" height="18" xmlns="http://www.w3.org/2000/svg">
+                        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
                             <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                             <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                             <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05"/>
@@ -594,7 +603,17 @@ window.renderAuthView = async function() {
                         </svg>
                         <span>${_t('auth.googleSignIn', 'Continue with Google')}</span>
                         <span class="ml-auto font-mono text-[9px] text-blue-400 font-medium">
-                            Single Sign-On
+                            ${googleConfigured ? 'Single Sign-On' : 'Firebase SSO'}
+                        </span>
+                    </button>
+                    <!-- GitHub Button -->
+                    <button type="button" onclick="oauthLogin('github')" class="btn-oauth btn-oauth-github" id="btn-github-oauth">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                        </svg>
+                        <span>${_t('auth.githubSignIn', 'Continue with GitHub')}</span>
+                        <span class="ml-auto font-mono text-[9px] text-[var(--bone-dim)] font-medium">
+                            ${githubConfigured ? 'Single Sign-On' : 'Firebase SSO'}
                         </span>
                     </button>
                 </div>
@@ -605,18 +624,18 @@ window.renderAuthView = async function() {
                     </button>
                 </div>
 
-                <div class="mt-4 pt-3 border-t border-gray-200 text-center space-y-1.5">
+                <div class="mt-4 pt-3 border-t border-[var(--border-subtle)] text-center space-y-1.5">
                     <p class="font-mono text-[10px] text-editorial-dim">
                         ${_t('auth.securityCovenant', 'Encrypted with Argon2/Bcrypt + JWT HS256 & WAF Shield.')}
                     </p>
                     <div class="flex items-center justify-center gap-2 text-[10px] font-mono text-editorial-dim">
-                        <a href="/" class="underline hover:text-white">${_t('nav.sanctuary', 'Sanctuary')}</a>
+                        <a href="/" class="underline hover:text-[var(--bone)]">${_t('nav.sanctuary', 'Sanctuary')}</a>
                         <span>•</span>
-                        <a href="/privacy" class="underline hover:text-white">${_t('settings.privacy', 'Privacy')}</a>
+                        <a href="/privacy" class="underline hover:text-[var(--bone)]">${_t('settings.privacy', 'Privacy')}</a>
                         <span>•</span>
-                        <a href="/terms" class="underline hover:text-white">${_t('settings.terms', 'Terms')}</a>
+                        <a href="/terms" class="underline hover:text-[var(--bone)]">${_t('settings.terms', 'Terms')}</a>
                         <span>•</span>
-                        <a href="/accessibility" class="underline hover:text-white">${_t('settings.accessibility', 'Accessibility')}</a>
+                        <a href="/accessibility" class="underline hover:text-[var(--bone)]">${_t('settings.accessibility', 'Accessibility')}</a>
                     </div>
                 </div>
             </div>
@@ -665,6 +684,8 @@ window.switchAuthTab = function(tab, token = '') {
         tabsHeader.classList.toggle('hidden', isForgot || isReset);
     }
 
+    document.getElementById('auth-tab-login')?.setAttribute('aria-selected', String(isLogin));
+    document.getElementById('auth-tab-register')?.setAttribute('aria-selected', String(isRegister));
     document.getElementById('auth-tab-login')?.classList.toggle('text-[var(--vermilion)]', isLogin);
     document.getElementById('auth-tab-login')?.classList.toggle('border-[var(--vermilion)]', isLogin);
     document.getElementById('auth-tab-login')?.classList.toggle('font-bold', isLogin);
@@ -843,17 +864,10 @@ window.submitAuthForgot = async function(e) {
     status.className = 'font-mono text-xs text-center mt-3 text-editorial-sub';
 
     try {
-        const res = await fetch('/v1/auth/forgot-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email })
-        });
-        const data = await res.json();
-        // Security: escape server-supplied message before injecting into innerHTML
-        status.innerHTML = `<span class="text-emerald-500 font-mono font-semibold">${escapeHtml(data.message) || 'If an account exists, a password reset link has been dispatched.'}</span>`;
-        // Note: dev_reset_token handling removed — backend never sends this field in production
+        const data = await window.luminixAuth.forgotPassword(email);
+        status.innerHTML = `<span class="text-emerald-500 font-mono font-semibold">${escapeHtml(data?.message || 'If an account exists, a password reset link has been dispatched.')}</span>`;
     } catch (err) {
-        status.innerHTML = `<span class="text-red-500 font-mono">Unable to process password reset request.</span>`;
+        status.innerHTML = `<span class="text-red-500 font-mono">${escapeHtml(err?.message || 'Unable to process password reset request.')}</span>`;
     } finally {
         btn.disabled = false;
         btn.innerHTML = origText;
@@ -876,47 +890,32 @@ window.submitAuthReset = async function(e) {
     status.className = 'font-mono text-xs text-center mt-3 text-editorial-sub';
 
     try {
-        const res = await fetch('/v1/auth/reset-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token, new_password: newPassword })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Password reset failed');
+        await window.luminixAuth.resetPassword(token, newPassword);
         status.innerHTML = `<span class="text-emerald-500 font-mono font-semibold">✓ Password updated successfully! Please sign in with your new password.</span>`;
-        setTimeout(() => switchAuthTab('login'), 2500);
+        setTimeout(() => switchAuthTab('login'), 2200);
     } catch (err) {
-        status.innerHTML = `<span class="text-red-500 font-mono font-semibold">⚠️ ${err.message || 'Failed to reset password.'}</span>`;
+        status.innerHTML = `<span class="text-red-500 font-mono font-semibold">⚠️ ${escapeHtml(err?.message || 'Failed to reset password.')}</span>`;
     } finally {
         btn.disabled = false;
         btn.innerHTML = origText;
     }
 };
 
-// Lightweight Theme Handler for Auth Page
-window.initTheme = function() {
+// Lightweight Theme Handler (idempotent across auth.html and index.html)
+window.initTheme = window.initTheme || function() {
     const saved = localStorage.getItem('luminix_theme') || 'dark';
-    if (saved === 'light') {
-        document.documentElement.classList.add('light-theme');
-        document.body.classList.add('light-theme');
-    } else {
-        document.documentElement.classList.remove('light-theme');
-        document.body.classList.remove('light-theme');
-    }
+    const isLight = saved === 'light';
+    document.documentElement.classList.toggle('light-theme', isLight);
+    document.body.classList.toggle('light-theme', isLight);
     updateThemeIcons(saved);
 };
 
-window.toggleTheme = function() {
+window.toggleTheme = window.toggleTheme || function() {
     const isLight = document.body.classList.contains('light-theme');
     const nextTheme = isLight ? 'dark' : 'light';
     localStorage.setItem('luminix_theme', nextTheme);
-    if (nextTheme === 'light') {
-        document.documentElement.classList.add('light-theme');
-        document.body.classList.add('light-theme');
-    } else {
-        document.documentElement.classList.remove('light-theme');
-        document.body.classList.remove('light-theme');
-    }
+    document.documentElement.classList.toggle('light-theme', nextTheme === 'light');
+    document.body.classList.toggle('light-theme', nextTheme === 'light');
     updateThemeIcons(nextTheme);
     window.dispatchEvent(new CustomEvent('luminix_theme_changed', { detail: { theme: nextTheme } }));
 };
@@ -924,6 +923,7 @@ window.toggleTheme = function() {
 function updateThemeIcons(theme) {
     document.querySelectorAll('.theme-icon-sun').forEach(el => el.classList.toggle('hidden', theme === 'light'));
     document.querySelectorAll('.theme-icon-moon').forEach(el => el.classList.toggle('hidden', theme !== 'light'));
+    document.querySelectorAll('.theme-toggle-btn').forEach(btn => btn.setAttribute('aria-pressed', String(theme === 'light')));
 }
 
 // Auto-run initTheme on script load
@@ -954,28 +954,33 @@ window.showDomainAuthModal = function(domain) {
         overlay.className = 'modal-overlay';
         document.body.appendChild(overlay);
     }
+    const safeDomain = escapeHtml(domain || window.location.hostname || '');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Authorize Domain in Firebase Console');
+    overlay.classList.add('active');
     overlay.innerHTML = `
         <div class="modal-box max-w-[540px] text-left" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
                 <div class="flex items-center gap-2">
-                    <span class="text-amber-400 text-lg">⚠️</span>
+                    <span class="text-amber-400 text-lg" aria-hidden="true">⚠️</span>
                     <h3 class="font-display text-sm uppercase tracking-wider text-[var(--ink-1)]">
                         Authorize Domain in Firebase Console
                     </h3>
                 </div>
-                <button type="button" class="text-[var(--bone-dim)] hover:text-white text-base font-mono cursor-pointer" onclick="document.getElementById('domain-auth-modal-overlay').remove()">✕</button>
+                <button type="button" class="text-[var(--bone-dim)] hover:text-[var(--bone)] text-base font-mono cursor-pointer" aria-label="Close" onclick="document.getElementById('domain-auth-modal-overlay').remove()">✕</button>
             </div>
             <div class="p-4 space-y-3 text-xs text-[var(--bone-dim)]">
                 <p>
-                    Google Single Sign-On requires adding your hosting domain <strong class="text-white">"${domain}"</strong> to Firebase Authorized Domains.
+                    Google Single Sign-On requires adding your hosting domain <strong class="text-[var(--bone)]">"${safeDomain}"</strong> to Firebase Authorized Domains.
                 </p>
-                <div class="bg-black/60 p-3 rounded border border-[var(--border-subtle)] font-mono text-[11px] space-y-2 text-gray-300">
-                    <div>1. Go to <strong class="text-white">Firebase Console &rarr; Authentication &rarr; Settings</strong>:</div>
-                    <a href="https://console.firebase.google.com/project/luminix-a0363/authentication/settings" target="_blank" rel="noopener" class="text-blue-400 underline break-all block">
+                <div class="bg-[var(--bg-elevated)] p-3 rounded border border-[var(--border-subtle)] font-mono text-[11px] space-y-2 text-[var(--bone-dim)]">
+                    <div>1. Go to <strong class="text-[var(--bone)]">Firebase Console &rarr; Authentication &rarr; Settings</strong>:</div>
+                    <a href="https://console.firebase.google.com/project/luminix-a0363/authentication/settings" target="_blank" rel="noopener noreferrer" class="text-blue-400 underline break-all block">
                         https://console.firebase.google.com/project/luminix-a0363/authentication/settings
                     </a>
                     <div class="pt-1">2. Under <strong>Authorized domains</strong>, click <strong>"Add domain"</strong></div>
-                    <div>3. Paste: <code class="text-emerald-400 font-bold bg-neutral-900 px-1.5 py-0.5 rounded select-all">${domain}</code></div>
+                    <div>3. Paste: <code class="text-emerald-400 font-bold bg-neutral-900 px-1.5 py-0.5 rounded select-all">${safeDomain}</code></div>
                     <div>4. Click <strong>Save</strong> — Google SSO will activate immediately!</div>
                 </div>
                 <p class="text-[11px] text-[var(--bone-dim)]">
@@ -1290,7 +1295,19 @@ window.openBiometricOnboardingModal = function() {
     if (weightInput && pData.weight) weightInput.value = pData.weight;
     if (heightInput && pData.height) heightInput.value = pData.height;
     if (genderSelect && pData.gender) genderSelect.value = pData.gender;
-    if (goalSelect && pData.goal) goalSelect.value = pData.goal;
+    if (goalSelect) {
+        const rawGoal = String(pData.goal || 'lean_mass');
+        const hasExact = Array.from(goalSelect.options).some(o => o.value === rawGoal);
+        if (hasExact) {
+            goalSelect.value = rawGoal;
+        } else {
+            const lower = rawGoal.toLowerCase();
+            if (lower.includes('fat') || lower.includes('loss') || lower.includes('deficit')) goalSelect.value = 'fat_loss';
+            else if (lower.includes('posture') || lower.includes('kinematics') || lower.includes('equilib')) goalSelect.value = 'biomechanics';
+            else if (lower.includes('endur') || lower.includes('sleep') || lower.includes('cardio')) goalSelect.value = 'endurance';
+            else goalSelect.value = 'lean_mass';
+        }
+    }
 
     const avatarUrl = user?.avatar_url || pData.avatar_url;
     if (avatarUrl && preview && placeholder) {
@@ -1491,15 +1508,21 @@ window.updateUserProfileUI = function() {
                 displayName = _t('auth.sanctuaryMember');
             }
             const initials = displayName.substring(0, 2).toUpperCase() || 'SA';
-            const avatarHtml = activeUser.avatar_url
-                ? `<img src="${activeUser.avatar_url}" alt="User authenticated profile avatar" class="profile-avatar" onerror="this.outerHTML='<div class=\\'profile-avatar\\'>${initials}</div>'">`
-                : `<div class="profile-avatar">${initials}</div>`;
+            const safeDisplayName = escapeHtml(displayName);
+            const safeProvider = escapeHtml(activeUser.provider || _t('auth.user'));
+            const safeInitials = escapeHtml(initials);
+            const safeAvatar = (activeUser.avatar_url && /^(https?:\/\/|\/|data:image\/)/i.test(String(activeUser.avatar_url)))
+                ? escapeHtml(activeUser.avatar_url)
+                : '';
+            const avatarHtml = safeAvatar
+                ? `<img src="${safeAvatar}" alt="User authenticated profile avatar" class="profile-avatar" onerror="this.outerHTML='<div class=\\'profile-avatar\\'>${safeInitials}</div>'">`
+                : `<div class="profile-avatar">${safeInitials}</div>`;
 
             profileEl.innerHTML = `
-                <button class="profile-pill" onclick="window.openUserProfileModal()" title="${_t('auth.viewProfileTitle')}">
+                <button class="profile-pill" onclick="window.openUserProfileModal()" title="${escapeHtml(_t('auth.viewProfileTitle'))}">
                     ${avatarHtml}
-                    <span id="profile-name" class="font-semibold">${displayName}</span>
-                    <span class="profile-provider-badge">${activeUser.provider || _t('auth.user')}</span>
+                    <span id="profile-name" class="font-semibold">${safeDisplayName}</span>
+                    <span class="profile-provider-badge">${safeProvider}</span>
                     <span class="logout-tag">▾</span>
                 </button>
             `;
@@ -1565,34 +1588,58 @@ window.openUserProfileModal = async function() {
         document.body.appendChild(overlay);
     }
 
-    const pData = activeUser.profile_data || {};
-    const initials = (activeUser.name || 'U').substring(0, 2).toUpperCase();
-    const avatarHtml = activeUser.avatar_url
-        ? `<img src="${activeUser.avatar_url}" alt="User profile photo in biometric vault" class="w-16 h-16 rounded-full object-cover border-2 border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.3)]">`
-        : `<div class="w-16 h-16 rounded-full bg-[var(--vermilion)] text-white flex items-center justify-center text-xl font-bold font-display shadow-md">${initials}</div>`;
+    const nutriProfile = (() => {
+        try { return JSON.parse(localStorage.getItem('luminix_nutrition_profile') || '{}'); } catch (_) { return {}; }
+    })();
+    const pData = { ...nutriProfile, ...(activeUser.profile_data || {}) };
+    const safeName = escapeHtml(activeUser.name || 'Luminix Member');
+    const safeEmail = escapeHtml(activeUser.email || '');
+    const safeProvider = escapeHtml((activeUser.provider || activeUser.auth_provider || 'MEMBER').toUpperCase());
+    const safeId = escapeHtml(activeUser.id || 'GUEST-LOCAL');
+    const safeAvatarUrl = (activeUser.avatar_url && /^(https?:\/\/|\/|data:image\/)/i.test(String(activeUser.avatar_url)))
+        ? escapeHtml(activeUser.avatar_url)
+        : '';
+    const safeInitials = escapeHtml((activeUser.name || 'U').substring(0, 2).toUpperCase());
+
+    const weightDisp = Number(pData.weight) > 0 ? `${escapeHtml(pData.weight)} kg` : 'Not set';
+    const ageDisp = Number(pData.age) > 0 ? `${escapeHtml(pData.age)} yrs` : 'Not set';
+    const heightDisp = Number(pData.height) > 0 ? `${escapeHtml(pData.height)} cm` : 'Not set';
+    const goalDisp = pData.goal ? escapeHtml(String(pData.goal).replace(/_/g, ' ').toUpperCase()) : 'NOT SET';
+
+    const fwInspected = Number(firewallInfo?.total_requests_inspected ?? 0);
+    const fwBlocked = Number(firewallInfo?.total_threats_blocked ?? 0);
+    const fwLimited = Number(firewallInfo?.total_rate_limited ?? 0);
+
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'User Biometric Vault Profile');
+
+    const avatarHtml = safeAvatarUrl
+        ? `<img src="${safeAvatarUrl}" alt="User profile photo in biometric vault" class="w-16 h-16 rounded-full object-cover border-2 border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.3)]">`
+        : `<div class="w-16 h-16 rounded-full bg-[var(--vermilion)] text-white flex items-center justify-center text-xl font-bold font-display shadow-md">${safeInitials}</div>`;
 
     const memberSince = activeUser.created_at ? new Date(activeUser.created_at).toLocaleDateString() : 'Active Member';
     const lastActive = activeUser.last_login ? new Date(activeUser.last_login).toLocaleTimeString() : 'Just now';
 
-    const _t = typeof t === 'function' ? t : (k) => k;
+    const _t = typeof t === 'function' ? t : (k, fb) => fb || k;
 
     overlay.innerHTML = `
         <div class="modal-box max-w-[520px]" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between pb-3.5 border-b border-[var(--border-subtle)]">
                 <div class="flex items-center gap-2">
-                    <span class="hero-category-tag">${_t('auth.profile', 'BIOMETRIC SANCTUARY VAULT').toUpperCase()}</span>
+                    <span class="hero-category-tag">${escapeHtml(_t('auth.profile', 'BIOMETRIC SANCTUARY VAULT')).toUpperCase()}</span>
                 </div>
-                <button type="button" onclick="closeUserProfileModal()" class="text-gray-400 hover:text-white font-mono text-lg font-bold" aria-label="${_t('common.close', 'Close')}">&times;</button>
+                <button type="button" onclick="closeUserProfileModal()" class="text-[var(--bone-dim)] hover:text-[var(--bone)] font-mono text-lg font-bold leading-none w-8 h-8 flex items-center justify-center rounded-full" aria-label="${escapeHtml(_t('common.close', 'Close'))}">&times;</button>
             </div>
 
             <div class="flex items-center gap-4 my-4">
                 ${avatarHtml}
                 <div class="flex-1">
-                    <h3 class="text-xl font-display font-bold text-[var(--bone)]">${activeUser.name || 'Luminix Member'}</h3>
-                    <p class="font-mono text-xs text-[var(--bone-dim)]">${activeUser.email}</p>
-                    <div class="flex items-center gap-2 mt-1">
-                        <span class="profile-provider-badge text-[10px] px-2 py-0.5 bg-[rgba(224,35,28,0.15)] text-[var(--vermilion)] border border-[rgba(224,35,28,0.3)]">${(activeUser.provider || 'MEMBER').toUpperCase()}</span>
-                        <span class="font-mono text-[10px] text-gray-400">VAULT: #${activeUser.id || 'GUEST-LOCAL'}</span>
+                    <h3 class="text-xl font-display font-bold text-[var(--bone)]">${safeName}</h3>
+                    <p class="font-mono text-xs text-[var(--bone-dim)]">${safeEmail}</p>
+                    <div class="flex items-center gap-2 mt-1 flex-wrap">
+                        <span class="profile-provider-badge text-[10px] px-2 py-0.5 bg-[rgba(224,35,28,0.15)] text-[var(--vermilion)] border border-[rgba(224,35,28,0.3)]">${safeProvider}</span>
+                        <span class="font-mono text-[10px] text-[var(--bone-dim)]">VAULT: #${safeId}</span>
                     </div>
                 </div>
                 <button type="button" onclick="closeUserProfileModal(); window.openBiometricOnboardingModal();" class="btn-editorial-secondary text-[10px] py-1 px-2.5">
@@ -1601,29 +1648,29 @@ window.openUserProfileModal = async function() {
             </div>
 
             <!-- Registered Biometric Telemetry -->
-            <div class="grid grid-cols-4 gap-2 mb-4">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
                 <div class="stat-card p-2 text-center">
                     <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('nutrition.weight', 'Weight')}</div>
-                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${pData.weight || 72} kg</div>
+                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${weightDisp}</div>
                 </div>
                 <div class="stat-card p-2 text-center">
                     <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('nutrition.age', 'Age')}</div>
-                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${pData.age || 26} yrs</div>
+                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${ageDisp}</div>
                 </div>
                 <div class="stat-card p-2 text-center">
                     <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('nutrition.height', 'Height')}</div>
-                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${pData.height || 178} cm</div>
+                    <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5">${heightDisp}</div>
                 </div>
                 <div class="stat-card p-2 text-center">
                     <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('nutrition.goal', 'Target Goal')}</div>
-                    <div class="font-mono text-[10px] font-bold text-[var(--vermilion)] mt-1 truncate">${(pData.goal || 'Hypertrophy').replace('_', ' ').toUpperCase()}</div>
+                    <div class="font-mono text-[10px] font-bold text-[var(--vermilion)] mt-1 truncate" title="${goalDisp}">${goalDisp}</div>
                 </div>
             </div>
 
             <!-- Language Setting Row -->
             <div class="bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] rounded-lg p-3 mb-4 flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
-                    <span class="text-base">🌐</span>
+                    <span class="text-base" aria-hidden="true">🌐</span>
                     <div>
                         <div class="font-display font-semibold text-xs text-[var(--bone)]">${_t('settings.language', 'Language')}</div>
                         <div class="font-mono text-[10px] text-[var(--text-dim)]">${window.luminixI18n?.getLangConfig?.(window.luminixI18n?.getCurrentLang?.() || 'en')?.nativeName || 'English'} (${window.luminixI18n?.getLangConfig?.(window.luminixI18n?.getCurrentLang?.() || 'en')?.name || 'English'})</div>
@@ -1643,20 +1690,20 @@ window.openUserProfileModal = async function() {
                         FIRESTORE SYNCED
                     </span>
                 </div>
-                <div class="grid grid-cols-4 gap-2 text-center mb-2.5">
-                    <div class="p-2 rounded bg-white/5 border border-white/5">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center mb-2.5">
+                    <div class="p-2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                         <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('dashboard.workout', 'Workouts')}</div>
                         <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5" id="modal-cloud-workouts">0</div>
                     </div>
-                    <div class="p-2 rounded bg-white/5 border border-white/5">
+                    <div class="p-2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                         <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('gym.reps', 'Total Reps')}</div>
                         <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5" id="modal-cloud-reps">0</div>
                     </div>
-                    <div class="p-2 rounded bg-white/5 border border-white/5">
+                    <div class="p-2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                         <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('yoga.title', 'Yoga Holds')}</div>
                         <div class="font-mono text-sm font-bold text-[var(--bone)] mt-0.5" id="modal-cloud-holds">0</div>
                     </div>
-                    <div class="p-2 rounded bg-white/5 border border-white/5">
+                    <div class="p-2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                         <div class="font-mono text-[9px] text-[var(--text-dim)] uppercase">${_t('dashboard.progress', 'Active Streak')}</div>
                         <div class="font-mono text-sm font-bold text-amber-400 mt-0.5" id="modal-cloud-streak">🔥 1d</div>
                     </div>
@@ -1667,15 +1714,20 @@ window.openUserProfileModal = async function() {
                 </div>
             </div>
 
-            <!-- Privacy Covenant & Firebase Status -->
+            <!-- Privacy Covenant & Firewall Status -->
             <div class="bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] rounded-lg p-3 mb-4">
                 <div class="flex items-center justify-between mb-1.5">
-                    <span class="font-mono text-[10px] uppercase font-bold text-[var(--bone-dim)]">${_t('auth.privacyCovenant', 'Zero-Leak Privacy Status')}</span>
-                    <span class="font-mono text-[10px] text-emerald-400 font-semibold">&check; Strictly Protected (Cloud Firestore)</span>
+                    <span class="font-mono text-[10px] uppercase font-bold text-[var(--bone-dim)]">${_t('auth.privacyCovenant', 'Zero-Leak Privacy & WAF Shield')}</span>
+                    <span class="font-mono text-[10px] text-emerald-400 font-semibold">&check; Strictly Protected</span>
                 </div>
-                <p class="font-mono text-[9.5px] text-[var(--text-dim)] leading-relaxed">
-                    ${_t('auth.privacyDescription', 'Client-side inference active. Biometrics and exercise telemetry are synchronized to your Cloud Firestore account. Zero third-party sharing.')}
+                <p class="font-mono text-[9.5px] text-[var(--text-dim)] leading-relaxed mb-2">
+                    ${_t('auth.privacyDescription', 'Client-side inference active. Biometrics and exercise telemetry are encrypted in transit and synchronized only to your authorized vault.')}
                 </p>
+                <div class="flex flex-wrap items-center gap-3 text-[9.5px] font-mono text-[var(--bone-dim)] pt-1.5 border-t border-[var(--border-subtle)]">
+                    <span>WAF Inspected: <strong class="text-[var(--bone)]">${fwInspected}</strong></span>
+                    <span>Blocked: <strong class="text-emerald-400">${fwBlocked}</strong></span>
+                    <span>Rate-Limited: <strong class="text-amber-400">${fwLimited}</strong></span>
+                </div>
             </div>
 
             <div class="grid grid-cols-2 gap-3 mb-4">
@@ -1700,18 +1752,20 @@ window.openUserProfileModal = async function() {
                     <!-- Change Password -->
                     <form onsubmit="window.submitChangePasswordInModal(event)" class="space-y-2">
                         <div class="text-[10px] font-mono font-bold text-[var(--bone)]">${_t('auth.password', 'CHANGE PASSWORD')}</div>
-                        <input type="password" id="modal-old-pw" placeholder="Current password" required class="form-input-editorial text-xs py-1.5 px-2 w-full">
-                        <input type="password" id="modal-new-pw" minlength="8" placeholder="New password (min 8 chars)" required class="form-input-editorial text-xs py-1.5 px-2 w-full">
+                        <label for="modal-old-pw" class="sr-only">Current password</label>
+                        <input type="password" id="modal-old-pw" autocomplete="current-password" placeholder="Current password" required class="form-input-editorial text-xs py-1.5 px-2 w-full">
+                        <label for="modal-new-pw" class="sr-only">New password (min 8 chars)</label>
+                        <input type="password" id="modal-new-pw" autocomplete="new-password" minlength="8" placeholder="New password (min 8 chars)" required class="form-input-editorial text-xs py-1.5 px-2 w-full">
                         <div class="flex items-center justify-between pt-1">
                             <button type="submit" id="modal-pw-btn" class="btn-editorial-secondary text-[10px] py-1 px-3">${_t('common.save', 'Update Password')}</button>
-                            <span id="modal-pw-status" class="text-[10px] font-mono"></span>
+                            <span id="modal-pw-status" role="status" aria-live="polite" class="text-[10px] font-mono"></span>
                         </div>
                     </form>
 
                     <!-- Right to Erasure / Account Deletion -->
                     <div class="pt-2 border-t border-[var(--border-subtle)]">
                         <div class="text-[10px] font-mono font-bold text-red-400">DATA PRIVACY: RIGHT TO ERASURE</div>
-                        <p class="text-[9px] font-mono text-gray-400 mb-2">Permanently purge your account, biometric telemetry, and credentials from all databases.</p>
+                        <p class="text-[9px] font-mono text-[var(--bone-dim)] mb-2">Permanently purge your account, biometric telemetry, and credentials from all databases.</p>
                         <button type="button" onclick="window.promptDeleteAccountModal()" class="btn-editorial-secondary text-red-400 border-red-800/60 hover:bg-red-950/40 text-[10px] py-1 px-2.5">
                             ${_t('settings.deleteAccount', 'Delete Account & Erase All Data')}
                         </button>
@@ -1720,7 +1774,7 @@ window.openUserProfileModal = async function() {
             </div>
             ` : ''}
 
-            <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
                 <button type="button" onclick="luminixAuth.logout(); localStorage.removeItem('luminix_guest_profile'); window.updateUserProfileUI(); closeUserProfileModal();" class="btn-editorial-secondary text-red-400 hover:border-red-500 hover:text-red-300 text-xs py-2 px-3">
                     ${user ? _t('auth.signOut', 'SIGN OUT') : _t('auth.resetVault', 'RESET GUEST VAULT')}
                 </button>
@@ -1781,38 +1835,109 @@ window.submitChangePasswordInModal = async function(e) {
             window.luminixAuth.logout();
         }, 1500);
     } catch (err) {
-        status.innerHTML = `<span class="text-red-400">⚠️ ${err.message || 'Update failed'}</span>`;
+        status.innerHTML = `<span class="text-red-400">⚠️ ${escapeHtml(err?.message || 'Update failed')}</span>`;
     } finally {
         btn.disabled = false;
     }
 };
 
 window.promptDeleteAccountModal = async function() {
-    const pw = prompt("SECURITY VERIFICATION:\nPlease enter your password to confirm permanent account deletion and data erasure:");
-    if (!pw) return;
-    const conf = prompt('To confirm permanent purge, type "DELETE MY ACCOUNT":');
-    if (conf !== "DELETE MY ACCOUNT") {
-        alert("Account deletion cancelled: confirmation phrase did not match.");
-        return;
-    }
-    try {
-        await window.luminixAuth.deleteAccount(pw, conf);
-        alert("Your account and personal biometric records have been permanently erased.");
-        closeUserProfileModal();
-        window.luminixAuth.logout();
-    } catch (err) {
-        alert("Deletion failed: " + (err.message || "Unknown error"));
-    }
+    let delOverlay = document.getElementById('delete-account-modal-overlay');
+    if (delOverlay) delOverlay.remove();
+
+    delOverlay = document.createElement('div');
+    delOverlay.id = 'delete-account-modal-overlay';
+    delOverlay.className = 'modal-overlay active';
+    delOverlay.setAttribute('role', 'dialog');
+    delOverlay.setAttribute('aria-modal', 'true');
+    delOverlay.setAttribute('aria-label', 'Confirm permanent account deletion');
+    delOverlay.innerHTML = `
+        <div class="modal-box max-w-[440px]" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
+                <span class="font-mono text-xs font-bold uppercase tracking-wider text-red-400">RIGHT TO ERASURE // CONFIRMATION</span>
+                <button type="button" id="del-acct-close" aria-label="Cancel account deletion" class="text-[var(--bone-dim)] hover:text-[var(--bone)] font-mono text-lg">&times;</button>
+            </div>
+            <form id="del-acct-form" class="space-y-3 mt-4">
+                <p class="text-xs text-[var(--bone-dim)] leading-relaxed">
+                    This will permanently erase your Luminix account, biometric telemetry, and credentials across active storage. This cannot be undone.
+                </p>
+                <div class="form-group-editorial">
+                    <label for="del-acct-pw" class="form-label-editorial text-[10px]">CURRENT PASSWORD (OR BLANK IF OAUTH)</label>
+                    <input type="password" id="del-acct-pw" autocomplete="current-password" placeholder="Enter your password" class="form-input-editorial">
+                </div>
+                <div class="form-group-editorial">
+                    <label for="del-acct-phrase" class="form-label-editorial text-[10px]">TYPE "DELETE MY ACCOUNT" TO CONFIRM</label>
+                    <input type="text" id="del-acct-phrase" required autocomplete="off" placeholder="DELETE MY ACCOUNT" class="form-input-editorial font-mono">
+                </div>
+                <p id="del-acct-error" role="alert" class="text-xs font-mono text-red-400 min-h-[1rem]"></p>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                    <button type="button" id="del-acct-cancel" class="btn-editorial-secondary text-xs py-2 px-4">Cancel</button>
+                    <button type="submit" id="del-acct-submit" class="btn-editorial-primary text-xs py-2 px-4">Erase Account Permanently</button>
+                </div>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(delOverlay);
+
+    const closeDel = () => delOverlay.remove();
+    delOverlay.onclick = (e) => { if (e.target === delOverlay) closeDel(); };
+    delOverlay.querySelector('#del-acct-close')?.addEventListener('click', closeDel);
+    delOverlay.querySelector('#del-acct-cancel')?.addEventListener('click', closeDel);
+    setTimeout(() => delOverlay.querySelector('#del-acct-pw')?.focus(), 20);
+
+    delOverlay.querySelector('#del-acct-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const pw = delOverlay.querySelector('#del-acct-pw')?.value || '';
+        const conf = (delOverlay.querySelector('#del-acct-phrase')?.value || '').trim();
+        const errEl = delOverlay.querySelector('#del-acct-error');
+        const submitBtn = delOverlay.querySelector('#del-acct-submit');
+        if (conf !== 'DELETE MY ACCOUNT') {
+            if (errEl) errEl.textContent = 'Confirmation phrase must match "DELETE MY ACCOUNT" exactly.';
+            return;
+        }
+        if (errEl) errEl.textContent = '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'ERASING VAULT…';
+        }
+        try {
+            await window.luminixAuth.deleteAccount(pw, conf);
+            closeDel();
+            closeUserProfileModal();
+            window.showSuccess?.('Your account and personal biometric records have been permanently erased.');
+            window.luminixAuth.logout();
+        } catch (err) {
+            if (errEl) errEl.textContent = err?.message || 'Deletion failed. Please verify your password.';
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Erase Account Permanently';
+            }
+        }
+    });
 };
 
 // ── Chaos Loading Screen (Cloud Data Transfer Animation) ───────────────────
 
 window.showChaosLoading = function(onComplete) {
+    if (window._chaosLoadingInterval) {
+        clearInterval(window._chaosLoadingInterval);
+        window._chaosLoadingInterval = null;
+    }
+    if (window._chaosLoadingTimeout) {
+        clearTimeout(window._chaosLoadingTimeout);
+        window._chaosLoadingTimeout = null;
+    }
+
+    const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     let loader = document.getElementById('chaos-loader-container');
     if (!loader) {
         loader = document.createElement('div');
         loader.id = 'chaos-loader-container';
         loader.className = 'chaos-loader-overlay';
+        loader.setAttribute('role', 'status');
+        loader.setAttribute('aria-live', 'polite');
+        loader.setAttribute('aria-label', 'Synchronizing Luminix Cloud Sanctuary');
         loader.innerHTML = `
             <!-- Layer 1: Moving Background (Animated Red Eyes Artwork) -->
             <div class="chaos-bg-wrapper">
@@ -1884,17 +2009,17 @@ window.showChaosLoading = function(onComplete) {
     }, 10);
 
     const startTime = Date.now();
-    // Dynamic duration between 5.5s and 9.5s depending on cloud fetching and network latency
-    const minDuration = 5500; // Minimum 5.5 seconds
-    const maxDuration = 10000; // Maximum 10.0 seconds
-    const targetBaseDuration = 6800 + Math.floor(Math.random() * 1800); // 6.8s - 8.6s baseline
-    const totalBytes = 1840; // Simulated cloud sync payload size in KB
+    // Respect reduced motion with a shorter sync window; normal motion smoothly runs 5.5s-8.6s
+    const minDuration = reducedMotion ? 1100 : 5500;
+    const maxDuration = reducedMotion ? 3000 : 10000;
+    const targetBaseDuration = reducedMotion ? 1200 : (6800 + Math.floor(Math.random() * 1800));
+    const totalBytes = 1840;
 
     let cloudSyncDone = false;
     let cloudUserInfo = null;
 
     // Execute real cloud data fetching in background
-    const cloudSyncPromise = (async () => {
+    (async () => {
         try {
             cloudUserInfo = await window.luminixAuth?.fetchMe();
         } catch (_) {}
@@ -1911,7 +2036,7 @@ window.showChaosLoading = function(onComplete) {
     const telemetrySteps = [
         { pct: 12, text: '<span class="code">> [01/06]</span> ESTABLISHING QUANTUM CLOUD HANDSHAKE...' },
         { pct: 28, text: '<span class="code">> [02/06]</span> AUTHENTICATING ACCESS TOKEN & FIREWALL PASS...' },
-        { pct: 48, text: () => `<span class="code">> [03/06]</span> FETCHING CLOUD USER VAULT: ${cloudUserInfo?.name || 'AUTHENTICATED'}...` },
+        { pct: 48, text: () => `<span class="code">> [03/06]</span> FETCHING CLOUD USER VAULT: ${escapeHtml(cloudUserInfo?.name || 'AUTHENTICATED')}...` },
         { pct: 68, text: '<span class="code">> [04/06]</span> STREAMING POSE ENGINE & GYM WORKOUT CATALOG...' },
         { pct: 86, text: '<span class="code">> [05/06]</span> VERIFYING HEAVENLY RESTRICTION CRYPTO INTEGRITY...' },
         { pct: 95, text: '<span class="code">> [06/06]</span> DECRYPTING LUMINIX RUNTIME INTERFACE & CACHE...' },
@@ -1928,24 +2053,19 @@ window.showChaosLoading = function(onComplete) {
         let currentProgress = 0;
 
         if (elapsed < targetBaseDuration) {
-            // Smooth pacing up to 92% across base duration
             const ratio = elapsed / targetBaseDuration;
             currentProgress = Math.min(92, Math.floor(ratio * 92));
         } else if (!cloudSyncDone && elapsed < maxDuration) {
-            // If cloud fetch still pending, hold gently between 92% and 97% up to max 10s
             const overflowRatio = (elapsed - targetBaseDuration) / (maxDuration - targetBaseDuration);
             currentProgress = Math.min(97, 92 + Math.floor(overflowRatio * 5));
         } else {
-            // Cloud sync done and minimum time elapsed -> complete to 100%
             currentProgress = 100;
         }
 
-        // Enforce minimum 5.5s before hitting 100%
         if (elapsed < minDuration && currentProgress >= 100) {
             currentProgress = 94;
         }
 
-        // Update progress bar & counters
         if (fill) fill.style.width = `${currentProgress}%`;
         if (pctEl) pctEl.textContent = `${currentProgress}%`;
         if (bytesEl) {
@@ -1953,7 +2073,6 @@ window.showChaosLoading = function(onComplete) {
             bytesEl.textContent = `${currentBytes} KB / ${totalBytes} KB`;
         }
 
-        // Update telemetry log
         while (currentStepIdx < telemetrySteps.length && currentProgress >= telemetrySteps[currentStepIdx].pct) {
             if (tele) {
                 const stepText = typeof telemetrySteps[currentStepIdx].text === 'function'
@@ -1964,22 +2083,22 @@ window.showChaosLoading = function(onComplete) {
             currentStepIdx++;
         }
 
-        // Finish condition: 100% reached, minimum 5.2s elapsed
         if (currentProgress >= 100 && elapsed >= minDuration) {
             finished = true;
             clearInterval(interval);
+            window._chaosLoadingInterval = null;
 
-            // Hold on 100% for 500ms so user perceives completion
-            setTimeout(() => {
+            window._chaosLoadingTimeout = setTimeout(() => {
                 loader.classList.remove('active');
                 setTimeout(() => {
                     if (typeof onComplete === 'function') {
                         onComplete();
                     }
-                }, 450);
-            }, 550);
+                }, reducedMotion ? 120 : 450);
+            }, reducedMotion ? 150 : 550);
         }
     }, 60);
+    window._chaosLoadingInterval = interval;
 };
 
 window.onAuthSuccess = async function() {

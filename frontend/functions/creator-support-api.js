@@ -28,6 +28,7 @@ exports.handler = async function (event) {
     try {
       const base = backendUrl.replace(/\/+$/, "");
       const query = event.rawQuery ? `?${event.rawQuery}` : "";
+      const upstreamPath = (event.path || "").replace(/^\/\.netlify\/functions\/creator-support-api/, "/api/creator-support");
       const fwdHeaders = { "Content-Type": event.headers?.["content-type"] || "application/json" };
       for (const k of ["authorization", "cookie", "idempotency-key", "x-razorpay-signature", "x-razorpay-event-id"]) {
         if (event.headers?.[k]) fwdHeaders[k] = event.headers[k];
@@ -36,7 +37,7 @@ exports.handler = async function (event) {
       if (event.body && event.httpMethod !== "GET" && event.httpMethod !== "HEAD") {
         init.body = event.body;
       }
-      const resp = await fetch(`${base}${event.path}${query}`, init);
+      const resp = await fetch(`${base}${upstreamPath}${query}`, init);
       return {
         statusCode: resp.status,
         headers: {

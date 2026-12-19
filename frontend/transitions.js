@@ -32,12 +32,134 @@
     }
   }
 
+  function _escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function _ensureToastContainer() {
+    let container = document.getElementById("toast-container");
+    if (!container && document.body && typeof document.createElement === "function") {
+      container = document.createElement("div");
+      container.id = "toast-container";
+      container.className = "toast-container";
+      if (typeof container.setAttribute === "function") {
+        container.setAttribute("aria-live", "polite");
+        container.setAttribute("aria-atomic", "true");
+      }
+      document.body.appendChild(container);
+    }
+    return container;
+  }
+
+  function _sharedShowToast(message, type = "info", title = "") {
+    const container = _ensureToastContainer();
+    if (!container || typeof document.createElement !== "function") return;
+    const icons = { error: "⚠️", success: "✓", warning: "⚡", info: "ℹ️" };
+    const defaultTitles = { error: "System Notice", success: "Verified", warning: "Attention", info: "Telemetry" };
+    const safeType = icons[type] ? type : "info";
+    const toast = document.createElement("div");
+    toast.className = `toast-item toast-${safeType}`;
+    if (typeof toast.setAttribute === "function") {
+      toast.setAttribute("role", safeType === "error" ? "alert" : "status");
+    }
+    toast.innerHTML = `
+      <span class="toast-icon" aria-hidden="true">${icons[safeType]}</span>
+      <div class="toast-content">
+        <div class="toast-title">${_escapeHtml(title || defaultTitles[safeType])}</div>
+        <div class="toast-message">${_escapeHtml(message)}</div>
+      </div>
+      <button type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>
+    `;
+    const closeBtn = typeof toast.querySelector === "function" ? toast.querySelector(".toast-close") : null;
+    const dismiss = () => {
+      toast.classList.add("toast-hiding");
+      setTimeout(() => toast.remove?.(), 260);
+    };
+    if (closeBtn && typeof closeBtn.addEventListener === "function") {
+      closeBtn.addEventListener("click", dismiss);
+    }
+    container.appendChild(toast);
+    while (container.children && container.children.length > 4) {
+      container.children[0]?.remove?.();
+    }
+    setTimeout(dismiss, safeType === "error" ? 6500 : 4200);
+  }
+
+  if (typeof window.showToast !== "function") window.showToast = _sharedShowToast;
+  if (typeof window.showError !== "function") window.showError = (msg, title = "Error") => window.showToast(msg, "error", title);
+  if (typeof window.showSuccess !== "function") window.showSuccess = (msg, title = "Success") => window.showToast(msg, "success", title);
+  if (typeof window.showWarning !== "function") window.showWarning = (msg, title = "Warning") => window.showToast(msg, "warning", title);
+  if (typeof window.showInfo !== "function") window.showInfo = (msg, title = "Info") => window.showToast(msg, "info", title);
+
+  const LuminixModal = {
+    _stack: [],
+    open(el, onClose) {
+      if (!el) return;
+      const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      el.classList?.remove("hidden");
+      el.classList?.add("active");
+      if (typeof el.setAttribute === "function") {
+        el.setAttribute("aria-hidden", "false");
+        if (!el.getAttribute("role")) el.setAttribute("role", "dialog");
+        el.setAttribute("aria-modal", "true");
+      }
+      this._stack = this._stack.filter((entry) => entry.el !== el);
+      this._stack.push({ el, opener, onClose });
+      setTimeout(() => {
+        try {
+          const focusTarget = el.querySelector?.("button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])");
+          focusTarget?.focus?.();
+        } catch (_) {}
+      }, 20);
+    },
+    close(el) {
+      if (!el) return;
+      el.classList?.remove("active");
+      el.classList?.add("hidden");
+      if (typeof el.setAttribute === "function") {
+        el.setAttribute("aria-hidden", "true");
+      }
+      const idx = this._stack.findIndex((entry) => entry.el === el);
+      const entry = idx >= 0 ? this._stack.splice(idx, 1)[0] : null;
+      try {
+        entry?.opener?.focus?.();
+      } catch (_) {}
+    },
+    escapeTop() {
+      const top = this._stack[this._stack.length - 1];
+      if (!top) return false;
+      if (typeof top.onClose === "function") {
+        top.onClose();
+      } else {
+        this.close(top.el);
+      }
+      return true;
+    },
+  };
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && LuminixModal._stack.length > 0) {
+        LuminixModal.escapeTop();
+      }
+    });
+  }
+
   function _ensureOverlay() {
     let loader = document.getElementById("luminix-task-loader-container");
     if (!loader) {
       loader = document.createElement("div");
       loader.id = "luminix-task-loader-container";
       loader.className = "chaos-loader-overlay";
+      if (typeof loader.setAttribute === "function") {
+        loader.setAttribute("role", "status");
+        loader.setAttribute("aria-live", "polite");
+      }
       loader.innerHTML = `
         <div class="chaos-bg-wrapper">
           <div class="chaos-bg-image"></div>
@@ -83,12 +205,17 @@
   }
 
   let activeInterval = null;
+  let hideTimer = null;
   const state = {
     isTransitioning: false,
     mode: "idle",
   };
 
   function _setHudMeta({ terminalLabel, badgeText, titleText, accentMode = "vermilion" }) {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
     const loader = _ensureOverlay();
     const tLabel = loader.querySelector("#lum-task-terminal-label");
     const badge = loader.querySelector("#lum-task-status-badge");
@@ -124,8 +251,10 @@
     }
     state.isTransitioning = false;
     state.mode = "idle";
+    if (hideTimer) clearTimeout(hideTimer);
     const settleDelay = prefersReducedMotion() ? 20 : 280;
-    setTimeout(() => {
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
       if (typeof callback === "function") callback();
     }, settleDelay);
   }
@@ -334,6 +463,12 @@
     },
   };
 
+  window.LuminixUI = {
+    escapeHtml: _escapeHtml,
+    showToast: _sharedShowToast,
+    Modal: LuminixModal,
+  };
+  window.LuminixModal = LuminixModal;
   window.LuminixTransitionProvider = {
     TIMING,
     EASING,

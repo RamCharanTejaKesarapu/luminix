@@ -29,6 +29,7 @@ exports.handler = async function (event) {
     try {
       const base = backendUrl.replace(/\/+$/, "");
       const query = event.rawQuery ? `?${event.rawQuery}` : "";
+      const upstreamPath = (event.path || "").replace(/^\/\.netlify\/functions\/health-bridge-api/, "/api/health");
       const fwdHeaders = { "Content-Type": event.headers?.["content-type"] || "application/json" };
       if (event.headers?.authorization) fwdHeaders["Authorization"] = event.headers.authorization;
       if (event.headers?.cookie) fwdHeaders["Cookie"] = event.headers.cookie;
@@ -36,7 +37,7 @@ exports.handler = async function (event) {
       if (event.body && event.httpMethod !== "GET" && event.httpMethod !== "HEAD") {
         init.body = event.body;
       }
-      const resp = await fetch(`${base}${event.path}${query}`, init);
+      const resp = await fetch(`${base}${upstreamPath}${query}`, init);
       return {
         statusCode: resp.status,
         headers: {

@@ -334,23 +334,45 @@ class CreatorSupportService:
                 raise RazorpayProviderError("Invalid cryptographic payment signature.", status_code=400, code="invalid_signature")
 
             # Server-truth amount/currency verification against local order record & gateway fetch when reachable
-            if expected_amount_paise is not None and int(expected_amount_paise) != int(row.amount_paise or 0):
+            row_amount_paise = int(row.amount_paise or 0)
+            row_currency = (row.currency or "INR").upper()
+            if expected_amount_paise is not None and int(expected_amount_paise) != row_amount_paise:
                 raise RazorpayProviderError("Submitted amount mismatch against server order.", status_code=400, code="amount_mismatch")
-
-            remote_pay = provider.fetch_payment(razorpay_payment_id)
-            if remote_pay:
-                rem_amt = remote_pay.get("amount")
-                rem_curr = (remote_pay.get("currency") or "").upper()
-                rem_order = remote_pay.get("order_id")
-                if rem_order and rem_order != razorpay_order_id:
-                    raise RazorpayProviderError("Gateway order ID mismatch.", status_code=400, code="order_mismatch")
-                if rem_amt is not None and int(rem_amt) != int(row.amount_paise or 0):
-                    raise RazorpayProviderError("Gateway payment amount mismatch.", status_code=400, code="amount_mismatch")
-                if rem_curr and rem_curr != (row.currency or "INR").upper():
-                    raise RazorpayProviderError("Gateway currency mismatch.", status_code=400, code="currency_mismatch")
 
             if STATUS_RANK.get(row.payment_status or "created", 0) >= STATUS_RANK["refunded"]:
                 raise RazorpayProviderError("Order has already been refunded.", status_code=409, code="invalid_state")
+
+        # Release SQLite transaction lock before performing external gateway network I/O
+        remote_pay = provider.fetch_payment(razorpay_payment_id)
+        if remote_pay:
+            rem_amt = remote_pay.get("amount")
+            rem_curr = (remote_pay.get("currency") or "").upper()
+            rem_order = remote_pay.get("order_id")
+            if rem_order and rem_order != razorpay_order_id:
+                raise RazorpayProviderError("Gateway order ID mismatch.", status_code=400, code="order_mismatch")
+            if rem_amt is not None and int(rem_amt) != row_amount_paise:
+                raise RazorpayProviderError("Gateway payment amount mismatch.", status_code=400, code="amount_mismatch")
+            if rem_curr and rem_curr != row_currency:
+                raise RazorpayProviderError("Gateway currency mismatch.", status_code=400, code="currency_mismatch")
+
+        with get_session() as s:
+            row = s.query(CreatorDonation).filter(CreatorDonation.provider_order_id == razorpay_order_id).first()
+            if not row:
+                raise RazorpayProviderError("Order not found in Luminix ledger.", status_code=404, code="order_not_found")
+            if row.payment_status in ("captured", "refunded", "partially_refunded") and row.provider_payment_id == razorpay_payment_id:
+                return {"verified": True, "idempotent_replay": True, "donation": self._serialize_donation(row)}
+            if STATUS_RANK.get(row.payment_status or "created", 0) >= STATUS_RANK["refunded"]:
+                raise RazorpayProviderError("Order has already been refunded.", status_code=409, code="invalid_state")
+            other_pay = (
+                s.query(CreatorDonation)
+                .filter(
+                    CreatorDonation.provider_payment_id == razorpay_payment_id,
+                    CreatorDonation.provider_order_id != razorpay_order_id,
+                )
+                .first()
+            )
+            if other_pay:
+                raise RazorpayProviderError("Payment ID is already associated with another order.", status_code=409, code="duplicate_payment")
 
             now = datetime.now(timezone.utc)
             row.provider_payment_id = razorpay_payment_id
@@ -363,6 +385,7 @@ class CreatorSupportService:
                 row.receipt_number = f"LUM-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
             s.commit()
             s.refresh(row)
+            raw_donor_email = row.email
             serialized = self._serialize_donation(row)
 
         _audit_payment_event(
@@ -374,11 +397,12 @@ class CreatorSupportService:
         try:
             send_donation_notification_email(
                 donor_name=serialized["display_name"],
-                donor_email=serialized["email"],
+                donor_email=raw_donor_email,
                 amount=serialized["amount"],
                 note=serialized["message"],
                 channel="Razorpay Verified Checkout",
                 client_ip=client_ip,
+                currency=serialized.get("currency", "INR"),
             )
         except Exception:
             pass
@@ -543,8 +567,12 @@ class CreatorSupportService:
                 if row.user_id and row.user_id != req_uid:
                     raise RazorpayProviderError("Unauthorized payment status lookup.", status_code=403, code="forbidden")
                 if not row.user_id and not req_uid and identifier == row.provider_payment_id:
-                    # Do not allow anonymous guessing by sequential IDs; order_id or donation_uuid required
-                    pass
+                    # Do not allow anonymous guessing by payment IDs; order_id or donation_uuid required
+                    raise RazorpayProviderError(
+                        "Payment order_id or donation_id required for status lookup.",
+                        status_code=403,
+                        code="forbidden",
+                    )
             return {"donation": self._serialize_donation(row, include_sensitive_email=(is_admin or (row.user_id and row.user_id == req_uid)))}
 
     def get_user_history(
@@ -635,16 +663,29 @@ class CreatorSupportService:
             if row.refund_status == "processed":
                 return {"refunded": True, "idempotent_replay": True, "donation": self._serialize_donation(row)}
 
-            refund_paise = int(round(float(amount_inr) * 100)) if amount_inr is not None else int(row.amount_paise or 0)
-            if refund_paise <= 0 or refund_paise > int(row.amount_paise or 0):
+            total_paise = int(row.amount_paise or 0)
+            refund_paise = int(round(float(amount_inr) * 100)) if amount_inr is not None else total_paise
+            if refund_paise <= 0 or refund_paise > total_paise:
                 raise RazorpayProviderError("Invalid refund amount.", status_code=400, code="invalid_refund_amount")
 
             provider = self.get_provider(row.payment_provider or "razorpay")
-            refund_resp = provider.create_refund(
-                payment_id=row.provider_payment_id,
-                amount_minor=refund_paise,
-                notes={"reason": (reason or "Supporter requested refund")[:200], "donation_id": row.donation_uuid or str(row.id)},
-            )
+            target_row_id = row.id
+            gateway_payment_id = row.provider_payment_id
+            donation_ref = row.donation_uuid or str(row.id)
+
+        # Perform external gateway refund call outside the DB transaction lock
+        refund_resp = provider.create_refund(
+            payment_id=gateway_payment_id,
+            amount_minor=refund_paise,
+            notes={"reason": (reason or "Supporter requested refund")[:200], "donation_id": donation_ref},
+        )
+
+        with get_session() as s:
+            row = s.query(CreatorDonation).filter(CreatorDonation.id == target_row_id).first()
+            if not row:
+                raise RazorpayProviderError("Payment not found.", status_code=404, code="not_found")
+            if row.refund_status == "processed":
+                return {"refunded": True, "idempotent_replay": True, "donation": self._serialize_donation(row)}
             now = datetime.now(timezone.utc)
             row.refund_id = refund_resp.get("id")
             row.refund_amount_paise = refund_paise

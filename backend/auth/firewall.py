@@ -12,7 +12,9 @@ Provides multi-layer application security:
 from __future__ import annotations
 
 import gzip
+import io
 import json
+import logging
 import os
 import re
 import time
@@ -91,6 +93,7 @@ ENDPOINT_RATE_LIMIT_RULES: List[Tuple[str, int, float, str, str]] = [
     # 2. Resource-Intensive AI & Generation Endpoints
     ("/v1/luna/chat", 5, 3600.0, "luna_chat", "Conversational AI coaching (strict max 5 / hr)"),
     ("/v1/chat/luna", 5, 3600.0, "chat_luna", "Conversational AI coaching alternative (strict max 5 / hr)"),
+    ("/v1/nutrition/ai-food-photo", 30, 60.0, "ai_food_photo", "Meal photo AI vision analysis"),
     ("/v1/nutrition/ai-food-analysis", 15, 60.0, "ai_food_analysis", "Multimodal food vision analysis"),
     ("/v1/video/generate", 5, 60.0, "video_generate", "HD biomechanical video render"),
     ("/v1/report/export-pdf", 10, 60.0, "export_pdf", "Clinical PDF dossier export"),
@@ -134,7 +137,13 @@ ENDPOINT_RATE_LIMIT_RULES: List[Tuple[str, int, float, str, str]] = [
     ("/v1/progress/log", 30, 60.0, "progress_log", "Workout progress submission"),
     ("/download/video", 20, 60.0, "download_video", "Video file download"),
 
-    # 5. Health & Diagnostic Probe & Automation Ecosystem
+    # 5. Health & Diagnostic Probe & Automation Ecosystem & Creator Support
+    ("/api/creator-support/create-order", 20, 60.0, "support_create_order", "Creator support order creation"),
+    ("/api/creator-support/verify-payment", 20, 60.0, "support_verify_payment", "Creator support payment verification"),
+    ("/api/creator-support/refund-request", 10, 60.0, "support_refund_request", "Creator support refund request"),
+    ("/api/creator-support", 60, 60.0, "creator_support_api", "Creator support endpoints"),
+    ("/api/health/sync/batches", 60, 60.0, "health_bridge_batches", "Universal Health Bridge batch ingestion"),
+    ("/api/health", 120, 60.0, "health_bridge_api", "Universal Health Bridge endpoints"),
     ("/api/v1/automation/sync", 30, 60.0, "automation_sync", "Automated health provider synchronization"),
     ("/api/v1/automation/reports/generate", 15, 60.0, "automation_report_gen", "Automated health report generation"),
     ("/api/v1/automation/insights/evaluate", 15, 60.0, "automation_insights_eval", "Luna AI insight evaluation"),
@@ -419,6 +428,13 @@ class SecurityFirewall:
                 res = self.inspect_json_payload(k, depth + 1)
                 if res:
                     return res
+                if (
+                    k in ("image_base64", "image")
+                    and isinstance(v, str)
+                    and "\x00" not in v
+                    and re.fullmatch(r"(?:data:image/[a-zA-Z0-9.+-]+;base64,)?[A-Za-z0-9+/=\r\n]+", v.strip())
+                ):
+                    continue
                 res = self.inspect_json_payload(v, depth + 1)
                 if res:
                     return res
@@ -569,7 +585,7 @@ class SecurityFirewallMiddleware(BaseHTTPMiddleware):
         if request.method in ("POST", "PUT", "PATCH") and "application/json" in content_type:
             try:
                 body_bytes = await request.body()
-                is_upload_route = any(p in path for p in ("/upload", "/video", "/analyze-video", "/avatar"))
+                is_upload_route = any(p in path for p in ("/upload", "/video", "/analyze-video", "/avatar", "/ai-food-photo"))
                 max_allowed = firewall.max_body_bytes_upload if is_upload_route else firewall.max_body_bytes_standard
 
                 if len(body_bytes) > max_allowed:
@@ -586,7 +602,8 @@ class SecurityFirewallMiddleware(BaseHTTPMiddleware):
 
                 if body_bytes and request.headers.get("content-encoding", "").lower().strip() == "gzip":
                     try:
-                        body_bytes = gzip.decompress(body_bytes)
+                        with gzip.GzipFile(fileobj=io.BytesIO(body_bytes), mode="rb") as gz:
+                            body_bytes = gz.read(max_allowed + 1)
                     except Exception:
                         firewall.total_payloads_rejected += 1
                         return JSONResponse(
@@ -655,8 +672,8 @@ class SecurityFirewallMiddleware(BaseHTTPMiddleware):
                                 "X-Firewall-Reason": threat_type,
                             },
                         )
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger("luminix.firewall").warning("Firewall JSON body scan warning: %s", exc)
 
         # 5. Process Request
         response: Response = await call_next(request)

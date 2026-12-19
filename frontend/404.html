@@ -9,13 +9,13 @@
     <meta name="theme-color" content="#05070a">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/favicon.ico">
-    <link rel="canonical" href="http://localhost:8000/404">
+    <link rel="canonical" href="https://luminixi.netlify.app/404">
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fragment+Mono&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=4.2">
+    <link rel="stylesheet" href="/static/styles.css?v=6.4">
 
     <style>
         .error-page-wrap {
@@ -93,23 +93,34 @@
         .breadcrumbs-404 a:hover {
             color: var(--vermilion);
         }
+        body.light-theme .error-card {
+            background: #ffffff;
+            border-color: rgba(20, 24, 31, 0.14);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08);
+        }
+        body.light-theme .error-card h1 {
+            color: var(--text-primary) !important;
+        }
+        body.light-theme .error-card p {
+            color: var(--text-secondary) !important;
+        }
     </style>
 </head>
 <body class="editorial-body">
     <div id="vignette"></div>
     <div id="grain"></div>
 
-    <div class="error-page-wrap">
+    <main class="error-page-wrap">
         <div class="error-card">
             <!-- Breadcrumbs -->
             <nav class="breadcrumbs-404" aria-label="Breadcrumb">
                 <a href="/">Sanctuary</a>
-                <span>/</span>
+                <span aria-hidden="true">/</span>
                 <span style="color: var(--vermilion);">Void // 404</span>
             </nav>
 
             <!-- Vermilion Glyph -->
-            <div class="error-glyph-box">
+            <div class="error-glyph-box" aria-hidden="true">
                 <div class="error-moon"></div>
                 <span class="error-code">404</span>
             </div>
@@ -118,26 +129,32 @@
                 四〇四 // 迷い道 — THE VOID OF KYOTO
             </div>
 
-            <h1 style="font-family: var(--font-display); font-size: clamp(1.6rem, 3.5vw, 2.2rem); font-weight: 700; color: #dfe7e0; margin: 0 0 1rem; letter-spacing: -0.02em;">
+            <h1 style="font-family: var(--font-display); font-size: clamp(1.6rem, 3.5vw, 2.2rem); font-weight: 700; color: var(--bone); margin: 0 0 1rem; letter-spacing: -0.02em;">
                 Sanctuary Chamber Not Found
             </h1>
 
-            <p style="font-family: var(--font-body); font-size: 0.95rem; line-height: 1.65; color: #aab4ad; margin: 0 0 2rem;">
+            <p style="font-family: var(--font-body); font-size: 0.95rem; line-height: 1.65; color: var(--bone-dim); margin: 0 0 2rem;">
                 You have stepped off the stone pathway into the midnight mist. The route or resource you are seeking does not exist or has been dissolved into the shadows.
             </p>
 
             <div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: center;">
-                <a href="/" style="display: inline-flex; align-items: center; gap: 8px; background: var(--vermilion); color: #ffffff; font-family: var(--font-mono); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 12px 24px; border-radius: 6px; text-decoration: none; box-shadow: 0 0 20px rgba(224, 35, 28, 0.4); transition: transform 0.2s ease;">
+                <a href="/" class="btn-editorial-primary" style="text-decoration: none;">
                     <span>←</span> Return to Sanctuary
                 </a>
-                <a href="/#live-pose" style="display: inline-flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(223, 231, 224, 0.2); color: #dfe7e0; font-family: var(--font-mono); font-size: 0.82rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 12px 20px; border-radius: 6px; text-decoration: none; transition: background 0.2s ease;">
+                <a href="/#live-pose" class="btn-editorial-secondary" style="text-decoration: none;">
                     Live Pose Engine
                 </a>
-                <a href="/#gym" style="display: inline-flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(223, 231, 224, 0.2); color: #dfe7e0; font-family: var(--font-mono); font-size: 0.82rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 12px 20px; border-radius: 6px; text-decoration: none; transition: background 0.2s ease;">
+                <a href="/#gym" class="btn-editorial-secondary" style="text-decoration: none;">
                     Gym Engine
                 </a>
             </div>
         </div>
-    </div>
+    </main>
+    <script>
+        if (localStorage.getItem('luminix_theme') === 'light') {
+            document.documentElement.classList.add('light-theme');
+            document.body.classList.add('light-theme');
+        }
+    </script>
 </body>
 </html>

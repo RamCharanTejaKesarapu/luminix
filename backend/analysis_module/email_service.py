@@ -44,12 +44,12 @@ def _build_body_text(report_summary: Optional[Dict[str, Any]] = None) -> str:
         meal = report_summary.get("meal_plan") or report_summary.get("weekly_plan") or {}
         days = meal.get("days") if isinstance(meal, dict) else None
         if days:
+            from analysis_module.pdf_export import iter_meal_slots
+
             first = days[0]
-            meals = first.get("meals") or {}
             lines.append("")
             lines.append(f"Sample day ({first.get('day', 'Day 1')}):")
-            for slot, item in list(meals.items())[:3]:
-                name = item.get("name") if isinstance(item, dict) else str(item)
+            for slot, name in iter_meal_slots(first.get("meals"), limit=3):
                 lines.append(f"  • {slot.title()}: {name}")
         gym = report_summary.get("gym_plan") or {}
         exercises = gym.get("exercises") if isinstance(gym, dict) else None
@@ -175,19 +175,23 @@ def send_donation_notification_email(
     note: Optional[str],
     channel: str = "Direct",
     client_ip: str = "127.0.0.1",
+    currency: str = "INR",
 ) -> tuple[bool, str]:
     """
     Sends an immediate donation notification email to Luno (luno97802@gmail.com).
     Uses SendGrid or SMTP (Gmail TLS) if configured, with resilient logging fallback.
     """
     to_email = "luno97802@gmail.com"
-    subject = f"🎉 New Luminix Donation Pledge: ${amount:.2f} from {donor_name}"
+    curr_code = (currency or "INR").strip().upper()
+    sym = "₹" if curr_code == "INR" else ("$" if curr_code == "USD" else f"{curr_code} ")
+    formatted_amt = f"{sym}{amount:.2f} {curr_code}"
+    subject = f"🎉 New Luminix Donation Pledge: {formatted_amt} from {donor_name}"
 
     body_text = f"""New Donation / Support Pledge Received for Luminix!
 
 Donor: {donor_name}
 Email: {donor_email or 'Not provided'}
-Pledge Amount: ${amount:.2f}
+Pledge Amount: {formatted_amt}
 Payment Channel: {channel}
 Client IP: {client_ip}
 
@@ -214,7 +218,7 @@ https://luminix-a0363.firebaseapp.com
         <div style="padding: 24px;">
             <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 18px; margin-bottom: 20px;">
                 <div style="font-size: 13px; color: #9ca3af; margin-bottom: 4px;">PLEDGE AMOUNT</div>
-                <div style="font-size: 32px; font-weight: 800; color: #10b981; font-family: monospace;">${amount:.2f}</div>
+                <div style="font-size: 32px; font-weight: 800; color: #10b981; font-family: monospace;">{formatted_amt}</div>
             </div>
             <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 20px;">
                 <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
@@ -295,5 +299,5 @@ https://luminix-a0363.firebaseapp.com
         except Exception as exc:
             return False, f"SMTP delivery notice: {exc}"
 
-    print(f"[Luminix Donation Notification] Pledged ${amount:.2f} by {donor_name} -> {to_email}")
+    print(f"[Luminix Donation Notification] Pledged {formatted_amt} by {donor_name} -> {to_email}")
     return True, f"Donation recorded and queued for {to_email}"

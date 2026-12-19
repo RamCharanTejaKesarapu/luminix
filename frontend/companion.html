@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Luminix Mobile Companion — Live Pedometer & Telemetry Bridge</title>
     <meta name="description" content="Connect your mobile phone to Luminix Sanctuary. Real-time accelerometer step counter, motion telemetry, and sync.">
     <meta name="theme-color" content="#05070a">
@@ -78,6 +78,16 @@
             width: 0%;
             transition: width 0.1s ease;
         }
+        body.light-theme {
+            --bg: #f6f3ec;
+            --surface: #ffffff;
+            --card: #ffffff;
+            --bone: #14181f;
+            --bone-dim: #45504c;
+            --border: rgba(20, 24, 31, 0.14);
+        }
+        body.light-theme .text-white { color: var(--bone) !important; }
+        body.light-theme .step-circle { background: radial-gradient(circle, rgba(224, 35, 28, 0.08) 0%, #ffffff 78%); }
     </style>
 </head>
 <body>
@@ -106,9 +116,9 @@
     </div>
 
     <!-- Phone Finder Alarm Status & Test Card -->
-    <div id="alarm-arm-box" onclick="activateAndTestAlarmAudio()" class="my-2 p-3 rounded-xl border border-[rgba(224,35,28,0.4)] bg-[rgba(224,35,28,0.08)] flex items-center justify-between cursor-pointer active:scale-95 transition shadow-lg">
+    <button type="button" id="alarm-arm-box" onclick="activateAndTestAlarmAudio()" class="w-full my-2 p-3 rounded-xl border border-[rgba(224,35,28,0.4)] bg-[rgba(224,35,28,0.08)] flex items-center justify-between cursor-pointer active:scale-95 transition shadow-lg">
         <div class="flex items-center gap-3">
-            <span class="text-2xl animate-bounce" id="alarm-bell-icon">🔔</span>
+            <span class="text-2xl animate-bounce" id="alarm-bell-icon" aria-hidden="true">🔔</span>
             <div class="text-left">
                 <div id="alarm-arm-title" class="display font-bold text-xs text-white">PHONE FINDER ALARM READY</div>
                 <div id="alarm-arm-subtitle" class="mono text-[9px] text-[var(--bone-dim)]">Tap to test speaker &amp; unlock full-blast ring</div>
@@ -117,10 +127,12 @@
         <span id="alarm-arm-badge" class="px-2.5 py-1 rounded-full bg-[rgba(224,35,28,0.25)] border border-[rgba(224,35,28,0.5)] mono text-[9px] font-bold text-[var(--vermilion)] uppercase">
             ARM SOUND
         </span>
-    </div>
+    </button>
+
+    <div id="companion-notice-banner" class="hidden my-1.5 px-3 py-2 rounded-lg border border-[rgba(224,35,28,0.35)] bg-[rgba(224,35,28,0.12)] mono text-[10px] text-[var(--bone)]" role="status" aria-live="polite"></div>
 
     <!-- HTML5 Audio Element for Bulletproof Mobile Audio Autoplay -->
-    <audio id="companion-alarm-audio" preload="auto" loop playsinline src="/static/assets/ring_alarm.wav"></audio>
+    <audio id="companion-alarm-audio" preload="auto" loop playsinline src="/assets/ring_alarm.wav"></audio>
 
     <!-- Main Live Step Counter & Telemetry Input -->
     <main class="flex-1 flex flex-col items-center justify-center text-center my-auto">
@@ -234,18 +246,32 @@
 
     <script>
         let stepCount = parseInt(localStorage.getItem('luminix_companion_steps') || '0', 10);
-        let userWeight = 72; // default kg, can be updated via profile
-        let userHeight = 178; // default cm, can be updated via profile
+        let userWeight = null;
+        let userHeight = null;
         let lastAcceleration = { x: 0, y: 0, z: 0 };
+        let lastMotionMagnitude = 0;
         let lastPeakTime = 0;
         let isSensorActive = false;
         let deviceModel = "Mobile Phone";
 
+        if (localStorage.getItem('luminix_theme') === 'light') {
+            document.documentElement.classList.add('light-theme');
+            document.body.classList.add('light-theme');
+        }
+
+        function showCompanionNotice(msg, isError = false) {
+            const el = document.getElementById('companion-notice-banner');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            el.style.borderColor = isError ? 'rgba(224,35,28,0.5)' : 'rgba(16,185,129,0.45)';
+        }
+
         // Try reading user profile from localStorage if accessible on same origin
         try {
-            const storedProfile = JSON.parse(localStorage.getItem('luminix_guest_profile') || '{}');
-            if (storedProfile.weight) userWeight = parseFloat(storedProfile.weight) || 72;
-            if (storedProfile.height) userHeight = parseFloat(storedProfile.height) || 178;
+            const storedProfile = JSON.parse(localStorage.getItem('luminix_guest_profile') || localStorage.getItem('luminix_nutrition_profile') || '{}');
+            if (storedProfile.weight && Number(storedProfile.weight) > 0) userWeight = parseFloat(storedProfile.weight);
+            if (storedProfile.height && Number(storedProfile.height) > 0) userHeight = parseFloat(storedProfile.height);
         } catch (_) {}
 
         // Detect device model from User-Agent
@@ -264,8 +290,12 @@
                 deviceModel = "Mobile Companion Phone";
             }
             document.getElementById('device-model-name').textContent = deviceModel;
-            document.getElementById('stride-formula-label').textContent = `Height: ${userHeight}cm (${(userHeight * 0.414).toFixed(0)}cm stride)`;
-            document.getElementById('weight-formula-label').textContent = `Weight: ${userWeight}kg body mass`;
+            document.getElementById('stride-formula-label').textContent = userHeight
+                ? `Height: ${userHeight}cm (${(userHeight * 0.414).toFixed(0)}cm stride)`
+                : 'Height not set (using standard 72cm stride)';
+            document.getElementById('weight-formula-label').textContent = userWeight
+                ? `Weight: ${userWeight}kg body mass`
+                : 'Weight not set (estimating at 70kg)';
             updateMetricsDisplay();
         })();
 
@@ -284,13 +314,13 @@
 
         function updateMetricsDisplay() {
             document.getElementById('step-count-val').textContent = stepCount.toLocaleString();
-            // True stride distance: Height(cm) * 0.414 / 100000 km
-            const strideKm = (userHeight * 0.414) / 100000;
+            const effectiveHeight = userHeight || 174;
+            const effectiveWeight = userWeight || 70;
+            const strideKm = (effectiveHeight * 0.414) / 100000;
             const distance = (stepCount * strideKm).toFixed(2);
             document.getElementById('dist-val').textContent = `${distance} km`;
             
-            // True MET-adjusted calories: Steps * 0.045 * (Weight / 70)
-            const calories = Math.round(stepCount * 0.045 * (userWeight / 70));
+            const calories = Math.round(stepCount * 0.045 * (effectiveWeight / 70));
             document.getElementById('cal-val').textContent = `${calories} kcal`;
             localStorage.setItem('luminix_companion_steps', stepCount.toString());
         }
@@ -343,11 +373,10 @@
                         btn.style.borderColor = "#10b981";
                         btn.style.background = "rgba(16, 185, 129, 0.1)";
                     } else {
-                        alert('Motion permission denied. You can still input steps manually above!');
+                        showCompanionNotice('Motion permission denied. You can still log steps manually above.', true);
                     }
                 } catch (e) {
-                    attachMotionListener();
-                    if (btnText) btnText.textContent = "✓ SENSOR STREAMING LIVE";
+                    showCompanionNotice('Unable to access hardware accelerometer on this browser.', true);
                 }
             } else {
                 attachMotionListener();
@@ -373,6 +402,7 @@
 
             const total = Math.sqrt(x * x + y * y + z * z);
             const delta = Math.abs(total - 9.81);
+            lastMotionMagnitude = +delta.toFixed(2);
 
             const meterFill = document.getElementById('motion-meter-fill');
             const meterVal = document.getElementById('motion-mag-val');
@@ -414,9 +444,11 @@
             if (isSyncing) return;
             isSyncing = true;
             try {
-                const strideKm = (userHeight * 0.414) / 100000;
+                const effectiveHeight = userHeight || 174;
+                const effectiveWeight = userWeight || 70;
+                const strideKm = (effectiveHeight * 0.414) / 100000;
                 const dist = +(stepCount * strideKm).toFixed(2);
-                const cal = Math.round(stepCount * 0.045 * (userWeight / 70));
+                const cal = Math.round(stepCount * 0.045 * (effectiveWeight / 70));
 
                 const res = await fetch('/v1/telemetry/sync', {
                     method: 'POST',
@@ -430,16 +462,26 @@
                         distance_km: dist,
                         calories: cal,
                         battery: phoneBatteryPct,
-                        motion_magnitude: 1.2
+                        motion_magnitude: lastMotionMagnitude
                         // Notice: NO dummy SpO2, NO dummy blood pressure, NO dummy sleep!
                     })
                 });
+                const statusEl = document.getElementById('sync-status');
                 if (res.ok) {
-                    const statusEl = document.getElementById('sync-status');
-                    if (statusEl) statusEl.textContent = 'STREAMING LIVE';
+                    if (statusEl) {
+                        statusEl.textContent = 'STREAMING LIVE';
+                        statusEl.style.color = 'var(--emerald)';
+                    }
+                } else if (statusEl) {
+                    statusEl.textContent = 'SYNC RETRYING';
+                    statusEl.style.color = 'var(--vermilion)';
                 }
             } catch (err) {
-                console.warn('Sync notice:', err.message);
+                const statusEl = document.getElementById('sync-status');
+                if (statusEl) {
+                    statusEl.textContent = 'OFFLINE / STANDBY';
+                    statusEl.style.color = 'var(--vermilion)';
+                }
             } finally {
                 isSyncing = false;
             }
@@ -669,7 +711,17 @@
                         @keyframes strobeFlash{0%{background:rgba(224,35,28,0.98)}100%{background:rgba(120,10,6,0.98)}}
                         @keyframes bellWiggle{0%,100%{transform:rotate(-28deg) scale(1.1)}50%{transform:rotate(28deg) scale(1.25)}}
                         #ring-bell-icon{animation:bellWiggle 0.22s infinite;display:inline-block;font-size:5rem;}
-                    </style>
+                        body.light-theme {
+            --bg: #f6f3ec;
+            --surface: #ffffff;
+            --card: #ffffff;
+            --bone: #14181f;
+            --bone-dim: #45504c;
+            --border: rgba(20, 24, 31, 0.14);
+        }
+        body.light-theme .text-white { color: var(--bone) !important; }
+        body.light-theme .step-circle { background: radial-gradient(circle, rgba(224, 35, 28, 0.08) 0%, #ffffff 78%); }
+    </style>
                     <div id="ring-bell-icon">🔔</div>
                     <div style="font-size:1.8rem;font-weight:900;letter-spacing:.05em;margin-top:16px;">FIND MY DEVICE</div>
                     <div style="font-size:.9rem;font-family:'Fragment Mono',monospace;opacity:.9;margin-top:6px;letter-spacing:0.05em;">LUMINIX LOCATOR — RINGING THIS PHONE</div>

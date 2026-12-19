@@ -29,6 +29,12 @@
   to = "/.netlify/functions/recipes"
   status = 200
 
+# Serverless function rewrite for AI meal photo nutrition vision analyzer
+[[redirects]]
+  from = "/v1/nutrition/ai-food-photo*"
+  to = "/.netlify/functions/food-photo"
+  status = 200
+
 # Serverless function rewrite for Luna AI chat
 [[redirects]]
   from = "/v1/luna/chat"

@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#05070a">
 
     <!-- Canonical & Favicon -->
-    <link rel="canonical" href="http://localhost:8000/privacy">
+    <link rel="canonical" href="https://luminixi.netlify.app/privacy">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/favicon.ico">
 
@@ -33,7 +33,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,600;1,700&family=Fragment+Mono&family=Instrument+Serif:ital@1&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=4.3">
+    <link rel="stylesheet" href="/static/styles.css?v=6.4">
 
     <style>
         .legal-page-wrapper {
@@ -175,6 +175,9 @@
             justify-content: space-between;
             margin-bottom: 32px;
         }
+        .font-mono { font-family: var(--font-mono); }
+        .text-xs { font-size: 0.75rem; }
+        body.light-theme .covenant-highlight-box { background: rgba(214, 32, 25, 0.06); }
     </style>
 </head>
 <body class="editorial-body">
@@ -205,6 +208,7 @@
             </div>
         </header>
 
+        <main id="privacy-content">
         <div class="covenant-highlight-box">
             <p>
                 🔒 <strong>THE ZERO-LEAK SOVEREIGNTY GUARANTEE:</strong> Luminix was engineered by Luno with a core tenet: 
@@ -288,11 +292,12 @@
             </p>
             <div style="font-family:var(--font-mono); font-size:12px; color:var(--bone); background:rgba(255,255,255,0.03); padding:14px; border-radius:4px; border:1px solid var(--border-subtle); margin-top:12px;">
                 <div>ARCHITECT: Luno</div>
-                <div>GITHUB: <a href="https://github.com/LUNO895" target="_blank" style="color:var(--vermilion); text-decoration:underline;">@LUNO895</a></div>
+                <div>GITHUB: <a href="https://github.com/LUNO895" target="_blank" rel="noopener noreferrer" style="color:var(--vermilion); text-decoration:underline;">@LUNO895</a></div>
                 <div>ENCRYPTED INQUIRIES: <a href="mailto:luno97802@gmail.com" style="color:var(--vermilion); text-decoration:underline;">luno97802@gmail.com</a></div>
                 <div>BASE OF OPERATIONS: Hyderabad, India</div>
             </div>
         </section>
+        </main>
 
         <footer style="text-align:center; padding-top:20px; border-top:1px solid var(--border-subtle); font-family:var(--font-mono); font-size:11px; color:var(--text-dim);">
             <div>© 2026 LUMINIX — AUTONOMOUS BIOMECHANICAL SANCTUARY • ALL RIGHTS RESERVED</div>
@@ -307,5 +312,11 @@
             </div>
         </footer>
     </div>
+    <script>
+        if (localStorage.getItem('luminix_theme') === 'light') {
+            document.documentElement.classList.add('light-theme');
+            document.body.classList.add('light-theme');
+        }
+    </script>
 </body>
 </html>

@@ -191,6 +191,7 @@
     if (!state.name && authUser?.name && !state.anonymous) state.name = authUser.name;
     if (!state.email && authUser?.email && !state.anonymous) state.email = authUser.email;
 
+    let summaryError = false;
     try {
       const res = await fetch(apiUrl("/api/creator-support/public-summary"), { credentials: "include" });
       if (res.ok) {
@@ -200,12 +201,16 @@
         if (typeof sum.min_amount === "number") state.minAmount = sum.min_amount;
         if (typeof sum.max_amount === "number") state.maxAmount = sum.max_amount;
         if (sum.currency) state.currency = sum.currency;
+      } else {
+        summaryError = true;
       }
-    } catch (_) {}
+    } catch (_) {
+      summaryError = true;
+    }
 
     const summary = state.summaryData || {
       razorpay_configured: false,
-      mode: "test",
+      mode: summaryError ? "offline" : "test",
       total_verified_contributions: 0,
       total_verified_amount: 0,
       disclosure:
@@ -251,11 +256,15 @@
           </div>
         </section>
 
-        ${!summary.razorpay_configured ? `
+        ${summaryError ? `
+          <div role="alert" class="p-4 rounded-xl border border-red-500/40 bg-red-500/10 text-xs font-mono text-red-300">
+            <strong>GATEWAY OFFLINE / UNREACHABLE:</strong> Could not reach creator support summary endpoint. Checkout availability cannot be verified until the backend responds.
+          </div>
+        ` : (!summary.razorpay_configured ? `
           <div class="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-200">
             <strong>MERCHANT CREDENTIALS PENDING:</strong> Live/Test Razorpay Checkout requires <code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, and <code>RAZORPAY_WEBHOOK_SECRET</code> in your backend <code>.env</code> / host settings (plus completed Razorpay account KYC for live INR settlement).
           </div>
-        ` : ""}
+        ` : "")}
 
         <div id="support-state-container">
           <div class="grid grid-cols-1 ${embedded ? "gap-4" : "lg:grid-cols-12 gap-6"}">
@@ -408,7 +417,7 @@
 
     amountInput?.addEventListener("input", () => {
       state.isCustom = true;
-      state.selectedAmount = amountInput.value;
+      state.selectedAmount = amountInput.value === "" ? "" : amountInput.value;
       state.idempotencyKey = newIdempotencyKey();
       document.querySelectorAll(".support-amount-card").forEach((c) => c.classList.remove("selected"));
       document.getElementById("support-custom-toggle")?.classList.add("selected");
@@ -623,7 +632,7 @@
           <div class="font-mono text-xs uppercase tracking-[0.2em] text-emerald-400">VERIFIED DONATION // SERVER SIGNED</div>
           <h2 class="font-display text-3xl font-bold text-[var(--bone)] mt-2">Thank You for Your Donation!</h2>
           <p class="text-sm text-[var(--text-secondary)] mt-2">Your donation has been cryptographically verified and recorded for creator Luno.</p>
-          <div class="mt-6 p-4 rounded-xl border border-[var(--border-subtle)] bg-black/30 text-xs font-mono space-y-2 text-left">
+          <div class="mt-6 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-mono space-y-2 text-left">
             <div class="flex justify-between"><span class="text-[var(--text-dim)]">Amount Donated</span><strong class="text-[var(--gold)]">₹${escapeHtml(Number(donation.amount).toFixed(2))} ${escapeHtml(donation.currency || "INR")}</strong></div>
             <div class="flex justify-between"><span class="text-[var(--text-dim)]">Transaction Reference</span><span>${escapeHtml(donation.razorpay_payment_id || donation.donation_id)}</span></div>
             <div class="flex justify-between"><span class="text-[var(--text-dim)]">Receipt Number</span><span>${escapeHtml(donation.receipt_number || "--")}</span></div>
@@ -675,6 +684,12 @@
 
     async function loadPage() {
       const filters = ["all", "successful", "pending", "failed", "refunded"];
+      bodyEl.innerHTML = `
+        <div class="space-y-3" aria-busy="true" aria-label="Loading contribution history">
+          <div class="lum-skeleton h-8 w-64"></div>
+          <div class="lum-skeleton h-28 w-full"></div>
+        </div>
+      `;
       try {
         const res = await fetch(
           apiUrl(`/api/creator-support/my-donations?status=${encodeURIComponent(state.historyStatus)}&page=${state.historyPage}&page_size=10`),

@@ -32,6 +32,10 @@ let gymStartAngle = null;
 let gymPrimedSince = 0;
 let gymRepQuality = 'Good Form';
 let gymViewMode = 'camera'; // 'camera' | 'guide'
+let gymSessionTotalReps = 0;
+let gymAutoAdvanceTimeout = null;
+let gymLastPlankTickMs = 0;
+let gymPlankHoldAccumulatorMs = 0;
 
 const GYM_CATEGORIES = [
     { id: 'chest', name: 'Chest', icon: '💪' },
@@ -95,9 +99,116 @@ window.renderGymView = function(container) {
                 <!-- Populated dynamically by selectExercise -->
             </div>
         </div>
+
+        <!-- Training History & Volume Progress Chart (Section 5C) -->
+        <section class="module-card p-5 mt-6" id="gym-history-section" aria-label="Workout Training History and Progress">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                <div>
+                    <p class="font-mono text-[10px] text-[var(--vermilion)] font-bold uppercase tracking-wider">LOGGED WORKOUTS // REAL SESSION DATA</p>
+                    <h2 class="font-display text-lg font-bold text-primary">Training History &amp; Volume Progress</h2>
+                </div>
+                <button type="button" onclick="clearGymHistory()" class="btn-ghost-editorial text-xs py-1 px-2.5">Clear History</button>
+            </div>
+            <div id="gym-history-content"></div>
+        </section>
     `;
 
     loadExercises(currentCategory);
+    renderGymHistoryPanel();
+};
+
+const GYM_HISTORY_STORAGE_KEY = 'luminix_gym_history';
+
+function _getGymHistory() {
+    try {
+        const raw = localStorage.getItem(GYM_HISTORY_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function _recordGymHistoryEntry(entry) {
+    try {
+        const list = _getGymHistory();
+        list.unshift(entry);
+        localStorage.setItem(GYM_HISTORY_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
+    } catch (_) {}
+}
+
+window.clearGymHistory = function() {
+    try { localStorage.removeItem(GYM_HISTORY_STORAGE_KEY); } catch (_) {}
+    renderGymHistoryPanel();
+    window.showToast?.('Workout training history cleared.', 'info', 2500);
+};
+
+window.renderGymHistoryPanel = function() {
+    const host = document.getElementById('gym-history-content');
+    if (!host) return;
+    const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const history = _getGymHistory();
+    if (!history.length) {
+        host.innerHTML = `<div class="p-4 rounded-xl border border-dashed border-[var(--border-subtle)] text-center text-xs font-mono text-[var(--muted)]">No completed workouts logged yet. Complete all target sets of any exercise to record real volume progress.</div>`;
+        return;
+    }
+
+    const chartSlice = history.slice(0, 8).reverse();
+    const maxReps = Math.max(10, ...chartSlice.map(s => Number(s.totalReps) || 0));
+    const totalSessions = history.length;
+    const totalVolumeReps = history.reduce((acc, s) => acc + (Number(s.totalReps) || 0), 0);
+
+    const barsSvg = chartSlice.map((s, idx) => {
+        const val = Number(s.totalReps) || 0;
+        const barH = Math.max(6, Math.round((val / maxReps) * 76));
+        const x = 14 + idx * 44;
+        const y = 88 - barH;
+        const shortLabel = esc((s.exercise || 'Set').split(' ')[0].slice(0, 6));
+        return `
+            <g>
+                <rect x="${x}" y="${y}" width="26" height="${barH}" rx="4" fill="var(--vermilion)" opacity="0.88">
+                    <title>${esc(s.exercise)}: ${val} reps (${s.sets || 1} sets)</title>
+                </rect>
+                <text x="${x + 13}" y="${y - 4}" text-anchor="middle" fill="var(--text-primary)" font-size="9" font-family="monospace">${val}</text>
+                <text x="${x + 13}" y="102" text-anchor="middle" fill="var(--text-dim)" font-size="8" font-family="monospace">${shortLabel}</text>
+            </g>
+        `;
+    }).join('');
+
+    const rowsHtml = history.slice(0, 6).map(item => {
+        const dStr = item.timestamp ? new Date(item.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '--';
+        return `
+            <div class="flex items-center justify-between py-2 border-b border-[var(--border-subtle)] last:border-0 text-xs">
+                <div>
+                    <div class="font-bold text-[var(--bone)]">${esc(item.exercise)}</div>
+                    <div class="font-mono text-[10px] text-[var(--muted)] uppercase">${esc(item.category || 'strength')} &bull; ${esc(dStr)}</div>
+                </div>
+                <div class="text-right font-mono">
+                    <span class="font-bold text-[var(--vermilion)]">${Number(item.totalReps) || 0} reps</span>
+                    <span class="text-[10px] text-[var(--muted)] block">${Number(item.sets) || 1} sets</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    host.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+            <div class="md:col-span-7 p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div class="flex justify-between items-center mb-2 text-[10px] font-mono text-[var(--muted)]">
+                    <span>RECENT SESSION REPS CHART</span>
+                    <span>${totalSessions} SESSIONS &bull; ${totalVolumeReps} TOTAL REPS</span>
+                </div>
+                <svg viewBox="0 0 380 110" class="w-full h-32" role="img" aria-label="Gym training volume bar chart">
+                    <line x1="8" y1="88" x2="372" y2="88" stroke="var(--border-subtle)" stroke-width="1"/>
+                    ${barsSvg}
+                </svg>
+            </div>
+            <div class="md:col-span-5 p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+                <div class="font-mono text-[10px] text-[var(--muted)] mb-2 uppercase">Latest Completed Exercises</div>
+                ${rowsHtml}
+            </div>
+        </div>
+    `;
 };
 
 window.selectCategory = function(catId) {
@@ -168,7 +279,8 @@ function renderExerciseList() {
         const isSelected = i === currentExerciseIndex;
         const targetRepsNum = typeof ex.reps === 'string' ? parseInt(ex.reps.split('-')[0], 10) || 10 : ex.reps || 10;
         return `
-        <div class="p-3.5 rounded-xl cursor-pointer transition-all border ${isSelected ? 'border-[var(--vermilion)] bg-[rgba(224,35,28,0.12)] shadow-md' : 'border-[var(--border-subtle)] bg-[rgba(14,19,26,0.85)] hover:border-[rgba(223,231,224,0.3)]'}"
+        <div class="p-3.5 rounded-xl cursor-pointer transition-all border ${isSelected ? 'border-[var(--vermilion)] bg-[rgba(224,35,28,0.12)] shadow-md' : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--vermilion)]'}"
+             role="button" tabindex="0" aria-pressed="${isSelected ? 'true' : 'false'}"
              onclick="selectExercise(${i})" id="gym-ex-${i}">
             <div class="flex justify-between items-center">
                 <div>
@@ -191,12 +303,20 @@ window.selectExercise = function(index) {
     const ex = gymExercises[index];
     if (!ex) return;
 
-    // Parse target reps and sets
+    // Parse target reps and sets and reset FSM to initial state
+    if (gymAutoAdvanceTimeout) { clearTimeout(gymAutoAdvanceTimeout); gymAutoAdvanceTimeout = null; }
     gymTargetReps = typeof ex.reps === 'string' ? (parseInt(ex.reps.split('-')[0], 10) || 10) : (ex.reps || 10);
     gymTargetSets = ex.sets || 3;
     gymCurrentReps = 0;
     gymCurrentSet = 1;
-    gymRepState = 'start';
+    gymSessionTotalReps = 0;
+    gymRepState = 'waiting_start';
+    gymPrimedSince = 0;
+    gymSmoothedAngle = null;
+    gymPeakAngle = null;
+    gymStartAngle = null;
+    gymLastPlankTickMs = 0;
+    gymPlankHoldAccumulatorMs = 0;
 
     // Highlight active card
     renderExerciseList();
@@ -298,6 +418,14 @@ function renderCameraWorkoutUI(ex) {
                     <p class="text-gray-400 font-mono text-xs mt-1">${_t('gym.calibratingAngles', 'Calibrating joint angles')}</p>
                 </div>
 
+                <!-- Gym Camera Error Banner -->
+                <div id="gym-camera-error" role="alert" class="hidden absolute inset-4 z-30 flex flex-col items-center justify-center text-center bg-black/90 border border-red-500/50 rounded-xl p-6 text-white">
+                    <div class="text-2xl mb-2" aria-hidden="true">📷</div>
+                    <div class="font-mono text-xs font-bold uppercase text-red-400 mb-1">Camera Stream Unavailable</div>
+                    <p id="gym-camera-error-msg" class="text-xs text-gray-300 max-w-sm mb-4">Unable to access webcam for rep tracking.</p>
+                    <button type="button" onclick="toggleGymCameraStream()" class="btn-editorial-primary text-xs py-2 px-4">Retry Camera</button>
+                </div>
+
                 <!-- Bottom Camera Bar -->
                 <div class="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-auto bg-black/80 backdrop-blur-md p-3 rounded-xl border border-white/10 text-white">
                     <div class="flex items-center gap-2">
@@ -350,18 +478,19 @@ function renderCameraWorkoutUI(ex) {
                         <p class="font-mono text-xs text-secondary font-bold uppercase tracking-wider mb-3">${_t('gym.workoutSetup', 'WORKOUT SETUP')}</p>
                         <div class="grid grid-cols-2 gap-3 text-xs">
                             <div>
-                                <label class="font-mono text-[10px] text-secondary block mb-1">${_t('gym.targetReps', 'Target Reps')}</label>
-                                <select onchange="setGymTargetReps(this.value)" class="form-input-editorial text-xs py-1.5 px-2 w-full">
+                                <label for="gym-target-reps-sel" class="font-mono text-[10px] text-secondary block mb-1">${_t('gym.targetReps', 'Target Reps')}</label>
+                                <select id="gym-target-reps-sel" onchange="setGymTargetReps(this.value)" class="form-input-editorial text-xs py-1.5 px-2 w-full">
                                     <option value="8" ${gymTargetReps === 8 ? 'selected' : ''}>8 ${_t('gym.reps', 'Reps')}</option>
                                     <option value="10" ${gymTargetReps === 10 ? 'selected' : ''}>10 ${_t('gym.reps', 'Reps')}</option>
                                     <option value="12" ${gymTargetReps === 12 ? 'selected' : ''}>12 ${_t('gym.reps', 'Reps')}</option>
                                     <option value="15" ${gymTargetReps === 15 ? 'selected' : ''}>15 ${_t('gym.reps', 'Reps')}</option>
                                     <option value="20" ${gymTargetReps === 20 ? 'selected' : ''}>20 ${_t('gym.reps', 'Reps')}</option>
+                                    <option value="30" ${gymTargetReps === 30 ? 'selected' : ''}>30 ${_t('gym.reps', 'Sec / Reps')}</option>
                                 </select>
                             </div>
                             <div>
-                                <label class="font-mono text-[10px] text-secondary block mb-1">${_t('gym.targetSets', 'Target Sets')}</label>
-                                <select onchange="setGymTargetSets(this.value)" class="form-input-editorial text-xs py-1.5 px-2 w-full">
+                                <label for="gym-target-sets-sel" class="font-mono text-[10px] text-secondary block mb-1">${_t('gym.targetSets', 'Target Sets')}</label>
+                                <select id="gym-target-sets-sel" onchange="setGymTargetSets(this.value)" class="form-input-editorial text-xs py-1.5 px-2 w-full">
                                     <option value="3" ${gymTargetSets === 3 ? 'selected' : ''}>3 ${_t('gym.sets', 'Sets')}</option>
                                     <option value="4" ${gymTargetSets === 4 ? 'selected' : ''}>4 ${_t('gym.sets', 'Sets')}</option>
                                     <option value="5" ${gymTargetSets === 5 ? 'selected' : ''}>5 ${_t('gym.sets', 'Sets')}</option>
@@ -430,7 +559,7 @@ function renderGuideUI(ex) {
             <div class="h-48 rounded-xl overflow-hidden relative mb-6 border border-gray-200">
                 <img src="${catImage}" alt="Biomechanics technique guide for ${ex.name}" class="w-full h-full object-cover object-center" />
                 <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent"></div>
-                <div class="absolute bottom-4 left-4 right-4 text-white">
+                <div class="absolute bottom-4 left-4 right-4 text-[#ffffff]">
                     <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-blue-500 text-white font-bold mb-1 inline-block">${_t('gym.' + currentCategory, currentCategory).toUpperCase()} ${_t('gym.target', 'TARGET')}</span>
                     <h3 class="font-display text-2xl font-bold leading-tight">${ex.name}</h3>
                 </div>
@@ -472,8 +601,12 @@ window.setGymTargetSets = function(val) {
 };
 
 window.finishGymSet = function() {
+    if (gymAutoAdvanceTimeout) { clearTimeout(gymAutoAdvanceTimeout); gymAutoAdvanceTimeout = null; }
     const ex = gymExercises[currentExerciseIndex];
     const repsDone = gymCurrentReps || parseInt(document.getElementById('gym-rep-display')?.textContent, 10) || 0;
+    gymSessionTotalReps += repsDone;
+    gymLastPlankTickMs = 0;
+    gymPlankHoldAccumulatorMs = 0;
 
     // Synchronize completed set with Firebase Cloud Account
     if (window.luminixFirebase && typeof window.luminixFirebase.recordGymSet === 'function') {
@@ -491,15 +624,27 @@ window.finishGymSet = function() {
         // Auto trigger rest timer
         startRestTimer(ex?.rest_seconds || 60);
     } else {
-        // Workout for this exercise completed
+        // Workout for this exercise completed — pass cumulative reps across all completed sets
         if (window.luminixFirebase && typeof window.luminixFirebase.recordGymWorkoutComplete === 'function') {
-            window.luminixFirebase.recordGymWorkoutComplete(ex?.name || 'Exercise', gymTargetSets, repsDone);
+            window.luminixFirebase.recordGymWorkoutComplete(ex?.name || 'Exercise', gymTargetSets, gymSessionTotalReps);
         }
+        _recordGymHistoryEntry({
+            exercise: ex?.name || 'Exercise',
+            category: currentCategory,
+            sets: gymTargetSets,
+            totalReps: gymSessionTotalReps,
+            timestamp: new Date().toISOString()
+        });
+        renderGymHistoryPanel();
+        window.showSuccess?.(`Completed ${gymTargetSets} sets (${gymSessionTotalReps} total reps) of ${ex?.name || 'Exercise'}!`);
         const badge = document.getElementById('gym-rep-flash-badge');
         if (badge) {
             badge.className = 'risk-badge risk-safe animate-bounce';
             badge.innerHTML = '🎉 ALL SETS COMPLETED!';
         }
+        gymCurrentSet = 1;
+        gymCurrentReps = 0;
+        gymSessionTotalReps = 0;
         startRestTimer(ex?.rest_seconds || 60);
     }
 };
@@ -697,7 +842,21 @@ async function initGymCamera() {
         scheduleNextGymInference();
 
     } catch (e) {
+        isRunningGymInference = false;
         if (loading) loading.style.display = 'none';
+        if (gymPoseEngine) { try { gymPoseEngine.close(); } catch (_) {} gymPoseEngine = null; }
+        const btn = document.getElementById('gym-camera-toggle-btn');
+        if (btn) btn.textContent = 'Start Camera';
+        const reason = e?.name === 'NotAllowedError'
+            ? 'Camera permission denied. Allow webcam access in browser settings and click Retry.'
+            : (e?.message || 'Unable to start gym camera stream.');
+        const errPanel = document.getElementById('gym-camera-error');
+        const errMsgEl = document.getElementById('gym-camera-error-msg');
+        if (errMsgEl) errMsgEl.textContent = reason;
+        if (errPanel) errPanel.classList.remove('hidden');
+        const formEl = document.getElementById('gym-form-status');
+        if (formEl) { formEl.textContent = reason; formEl.className = 'font-mono text-red-400'; }
+        window.showError?.(reason);
         console.error('Gym camera error:', e);
     }
 }
@@ -832,11 +991,23 @@ function processGymExerciseRep(landmarks) {
 
     // ── 3. Biomechanical Rep State Machine ────────────────────────
     if (name.includes('plank')) {
-        // Timed hold instead of reps
+        // Real timed hold (increments 1s count per second in rigid plank posture)
         if (currentAngle <= 25) {
-            if (formEl) { formEl.textContent = '🔥 Perfect rigid plank posture! Holding...'; formEl.className = 'font-mono font-bold text-blue-primary'; }
+            if (gymLastPlankTickMs > 0) {
+                gymPlankHoldAccumulatorMs += Math.min(500, Math.max(0, now - gymLastPlankTickMs));
+                while (gymPlankHoldAccumulatorMs >= 1000) {
+                    gymPlankHoldAccumulatorMs -= 1000;
+                    recordGymRep();
+                }
+            }
+            gymLastPlankTickMs = now;
+            if (formEl) {
+                formEl.textContent = `🔥 Rigid Plank Hold: ${gymCurrentReps}s / ${gymTargetReps}s`;
+                formEl.className = 'font-mono font-bold text-emerald-400';
+            }
         } else {
-            if (formEl) { formEl.textContent = '⚠️ Keep spine straight and core tight.'; formEl.className = 'font-mono font-bold text-amber-600'; }
+            gymLastPlankTickMs = 0;
+            if (formEl) { formEl.textContent = '⚠️ Keep spine straight and core tight.'; formEl.className = 'font-mono font-bold text-amber-500'; }
         }
         return;
     }
@@ -995,8 +1166,9 @@ function recordGymRep() {
     }
 
     // Check if target reps reached for set
-    if (gymCurrentReps >= gymTargetReps) {
-        setTimeout(() => {
+    if (gymCurrentReps >= gymTargetReps && !gymAutoAdvanceTimeout) {
+        gymAutoAdvanceTimeout = setTimeout(() => {
+            gymAutoAdvanceTimeout = null;
             finishGymSet();
         }, 800);
     }
@@ -1004,6 +1176,8 @@ function recordGymRep() {
 
 window.toggleGymCameraStream = function() {
     const btn = document.getElementById('gym-camera-toggle-btn');
+    const errPanel = document.getElementById('gym-camera-error');
+    if (errPanel) errPanel.classList.add('hidden');
     if (gymPoseEngine) {
         stopGymCamera();
         if (btn) btn.textContent = 'Start Camera';
@@ -1015,8 +1189,11 @@ window.toggleGymCameraStream = function() {
 
 function stopGymCamera() {
     isRunningGymInference = false;
+    gymLastPlankTickMs = 0;
+    gymPlankHoldAccumulatorMs = 0;
+    if (gymAutoAdvanceTimeout) { clearTimeout(gymAutoAdvanceTimeout); gymAutoAdvanceTimeout = null; }
     if (gymAnimFrameId) { cancelAnimationFrame(gymAnimFrameId); gymAnimFrameId = null; }
-    if (gymPoseEngine) { gymPoseEngine.close(); gymPoseEngine = null; }
+    if (gymPoseEngine) { try { gymPoseEngine.close(); } catch (_) {} gymPoseEngine = null; }
     if (gymCameraStream) { gymCameraStream.getTracks().forEach(t => t.stop()); gymCameraStream = null; }
     isGymProcessingInference = false;
     gymTargetLandmarks = null;
@@ -1024,6 +1201,24 @@ function stopGymCamera() {
 
     const video = document.getElementById('gym-video');
     if (video) video.srcObject = null;
+}
+
+function _playRestCompleteBeep() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+    } catch (_) {}
 }
 
 // ── Rest Timer ──────────────────────────────────────────────────
@@ -1041,9 +1236,11 @@ window.startRestTimer = function(seconds) {
     restTimerInterval = setInterval(() => {
         remaining--;
         if (val) val.textContent = `${remaining}s`;
-        if (prog) prog.style.width = `${(remaining / total) * 100}%`;
+        if (prog) prog.style.width = `${Math.max(0, (remaining / total) * 100)}%`;
         if (remaining <= 0) {
             stopRestTimer();
+            _playRestCompleteBeep();
+            window.showSuccess?.('Rest period complete — begin your next set!');
         }
     }, 1000);
 };

@@ -39,7 +39,7 @@ function escapeHtml(str) {
 
 (function() {
     // Localization helper with graceful English fallback
-    const _t = (key, fallback) => (typeof window.t === 'function' ? window.t(key) : null) || fallback;
+    const _t = (key, fallback) => (typeof window.t === 'function' ? window.t(key, fallback) : null) || fallback;
 
     // Listen for global language switch to re-render hub if visible
     window.addEventListener('languageChanged', () => {
@@ -191,15 +191,10 @@ function escapeHtml(str) {
         bridgeState.fetchSequenceStep = 0;
         renderCurrentView();
 
-        const totalSteps = bridgeState.fetchSequenceSteps.length;
-        for (let i = 0; i < totalSteps; i++) {
-            bridgeState.fetchSequenceStep = i;
-            renderCurrentView();
-            await new Promise(r => setTimeout(r, 200));
-        }
-
         try {
-            const res = await fetch('/api/v1/health/latest?user_id=default');
+            const uid = encodeURIComponent(window.luminixAuth?.getUser?.()?.id || 'default');
+            const res = await fetch(`/api/v1/health/latest?user_id=${uid}`);
+            bridgeState.fetchSequenceStep = Math.max(0, bridgeState.fetchSequenceSteps.length - 1);
             if (res.ok) {
                 const data = await res.json();
                 const m = data.metrics || {};
@@ -728,7 +723,7 @@ function escapeHtml(str) {
                         </div>
                         <div class="flex items-start gap-2">
                             <span class="text-amber-400 font-bold">!</span>
-                            <span>Seek emergency medical care or call 911 immediately if chest pain, pressure, arm/jaw numbness, or severe shortness of breath occurs.</span>
+                            <span>Seek emergency medical care or contact local emergency services immediately if chest pain, pressure, arm/jaw numbness, or severe shortness of breath occurs.</span>
                         </div>
                     </div>
                 </div>
@@ -762,8 +757,13 @@ function escapeHtml(str) {
     function loadHistory() {
         try {
             const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-            // Strictly exclude any previously generated artificial/seeded demo records
-            return raw.filter(r => !r.isSeeded && r.steps !== undefined && r.steps !== null);
+            // Strictly exclude any previously generated artificial/seeded demo records, keep all real vitals (steps, BP, HR, or sleep)
+            return raw.filter(r => !r.isSeeded && (
+                (r.steps !== undefined && r.steps !== null) ||
+                (r.systolic !== undefined && r.systolic !== null) ||
+                (r.heart_rate !== undefined && r.heart_rate !== null) ||
+                (r.sleep_hours !== undefined && r.sleep_hours !== null)
+            ));
         } catch (_) { return []; }
     }
 
@@ -977,21 +977,8 @@ function escapeHtml(str) {
         wearableState.deviceName = deviceName;
         wearableState.deviceType = deviceType;
         wearableState.connectionType = connType;
-        wearableState.status = 'connecting';
-        renderCurrentView();
-
-        // Stage 1: Handshake
-        await new Promise(r => setTimeout(r, 750));
-        wearableState.status = 'fetching';
-        renderCurrentView();
-
-        // Stage 2: Fetch Telemetry Packets
-        await new Promise(r => setTimeout(r, 850));
         wearableState.status = 'analyzing';
         renderCurrentView();
-
-        // Stage 3: Synchronize with User Profile & Analyze
-        await new Promise(r => setTimeout(r, 800));
 
         const profile = getBiometricProfile();
         let steps = null;
@@ -1721,9 +1708,14 @@ function escapeHtml(str) {
                                 await hrChar.startNotifications();
                                 hrChar.addEventListener('characteristicvaluechanged', (e) => {
                                     const hrVal = e.target.value;
-                                    const hrBpm = hrVal.getUint8(1);
+                                    const flags = hrVal.getUint8(0);
+                                    const is16Bit = (flags & 0x01) !== 0;
+                                    const hrBpm = (is16Bit && hrVal.byteLength >= 3)
+                                        ? hrVal.getUint16(1, true)
+                                        : hrVal.getUint8(1);
                                     if (hrBpm > 30 && hrBpm < 220) {
                                         wearableState.heartRate = hrBpm;
+                                        wearableState.lastUpdated = new Date().toISOString();
                                         const hrEl = document.getElementById('wearable-hr-val');
                                         if (hrEl) hrEl.textContent = `${hrBpm} bpm`;
                                     }
@@ -1813,11 +1805,18 @@ function escapeHtml(str) {
         }
 
         const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+        const isHttps = window.location.protocol === 'https:';
         const localIp = _detectedHostIp || (!isLocalHost ? window.location.hostname : '127.0.0.1');
-        const companionPort = window.location.port || "8000";
-        const wifiUrl = `http://${localIp}:${companionPort}/companion`;
+        const companionPort = window.location.port || (isHttps ? '443' : '8000');
+        const wifiUrl = (isHttps && !isLocalHost)
+            ? `${window.location.origin}/companion`
+            : `http://${localIp}${companionPort === '80' ? '' : ':' + companionPort}/companion`;
         const localUrl = `${window.location.origin}/companion`;
         const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=2&data=${encodeURIComponent(wifiUrl)}`;
+
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', 'Connect Mobile Phone Companion');
 
         modal.innerHTML = `
             <div class="search-modal-backdrop" onclick="window.closePhoneCompanionModal()"></div>
@@ -1955,8 +1954,9 @@ function escapeHtml(str) {
         }, 1800);
     }
 
-    // Passive detector: when on Connect Chamber in standby, automatically pick up active mobile phone stream
-    setInterval(async () => {
+    // Passive detector: only polls while user is viewing Connect Chamber in standby
+    const _passiveCompanionDetectorInterval = setInterval(async () => {
+        if (document.hidden) return;
         const hash = window.location.hash.replace('#', '');
         if (window.currentView !== 'connect' && hash !== 'connect') return;
         if (wearableState.connected) return;
@@ -1977,7 +1977,7 @@ function escapeHtml(str) {
                 );
             }
         } catch (_) {}
-    }, 2500);
+    }, 3500);
 
     /**
      * ── 4. Disconnect & Reset ───────────────────────────────────────────────────
@@ -2470,6 +2470,10 @@ function escapeHtml(str) {
             const ctx = document.getElementById('metric-history-chart');
             if (!ctx || typeof Chart === 'undefined') return;
             const chartData = buildChartData(metricType, filtered);
+            const isLight = document.body.classList.contains('light-theme');
+            const tickColor = isLight ? '#475569' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.06)';
+            const legendColor = isLight ? '#1e293b' : '#e2e8f0';
             _historyChartInstance = new Chart(ctx, {
                 type: 'bar',
                 data: chartData,
@@ -2477,12 +2481,12 @@ function escapeHtml(str) {
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: { display: chartData.datasets.length > 1, labels: { color: '#aaa', font: { size: 10 } } },
-                        tooltip: { backgroundColor: '#1a1a2e', titleColor: '#eee', bodyColor: '#ccc' }
+                        legend: { display: chartData.datasets.length > 1, labels: { color: legendColor, font: { size: 10 } } },
+                        tooltip: { backgroundColor: isLight ? '#0f172a' : '#1a1a2e', titleColor: '#eee', bodyColor: '#ccc' }
                     },
                     scales: {
-                        x: { ticks: { color: '#666', font: { size: 9 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
-                        y: { ticks: { color: '#666', font: { size: 9 } }, grid: { color: 'rgba(255,255,255,0.06)' }, beginAtZero: true }
+                        x: { ticks: { color: tickColor, font: { size: 9 } }, grid: { color: gridColor } },
+                        y: { ticks: { color: tickColor, font: { size: 9 } }, grid: { color: gridColor }, beginAtZero: true }
                     }
                 }
             });
@@ -3112,7 +3116,7 @@ function escapeHtml(str) {
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
 
                     <!-- Metric 1: Blood Oxygen (SpO2) -->
-                    <div class="wearable-metric-card ${isConnected && wearableState.spo2 && wearableState.spo2 < 92 ? 'metric-alert' : ''}" style="cursor:pointer;" onclick="window.openMetricHistoryModal('bp')" title="Click to view BP & SpO2 history">
+                    <div class="wearable-metric-card ${isConnected && wearableState.spo2 && wearableState.spo2 < 92 ? 'metric-alert' : ''}" role="button" tabindex="0" style="cursor:pointer;" onclick="window.openMetricHistoryModal('bp')" title="Click to view BP &amp; SpO2 history">
                         <div class="metric-card-header">
                             <span class="metric-label">${_t('dashboard.bloodOxygen', 'BLOOD OXYGEN (SpO2)')}</span>
                             <span class="metric-icon text-cyan-400">🫁</span>
@@ -3149,7 +3153,7 @@ function escapeHtml(str) {
                     </div>
 
                     <!-- Metric 2: Blood Pressure (Strict Blueprint Rule: Never Estimate or Fake) -->
-                    <div class="wearable-metric-card ${bridgeState.bpStatus.hasRecent && (bridgeState.bpStatus.systolic >= 140 || bridgeState.bpStatus.diastolic >= 90) ? 'metric-alert' : ''}" style="cursor:pointer;" onclick="window.openMetricHistoryModal('bp')" title="Click to view BP history">
+                    <div class="wearable-metric-card ${bridgeState.bpStatus.hasRecent && (bridgeState.bpStatus.systolic >= 140 || bridgeState.bpStatus.diastolic >= 90) ? 'metric-alert' : ''}" role="button" tabindex="0" style="cursor:pointer;" onclick="window.openMetricHistoryModal('bp')" title="Click to view BP history">
                         <div class="metric-card-header flex items-center justify-between">
                             <span class="metric-label">${_t('dashboard.bloodPressureMeasurement', 'LATEST AVAILABLE BP MEASUREMENT')}</span>
                             <button type="button" onclick="event.stopPropagation(); window.openLogCuffMeasurementModal();" class="font-mono text-[9px] text-cyan-400 hover:text-white underline cursor-pointer">
@@ -3206,7 +3210,7 @@ function escapeHtml(str) {
                     </div>
 
                     <!-- Metric 3: Sleep Telemetry & Quality -->
-                    <div class="wearable-metric-card" style="cursor:pointer;" onclick="window.openMetricHistoryModal('sleep')" title="Click to view sleep history">
+                    <div class="wearable-metric-card" role="button" tabindex="0" style="cursor:pointer;" onclick="window.openMetricHistoryModal('sleep')" title="Click to view sleep history">
                         <div class="metric-card-header">
                             <span class="metric-label">${_t('dashboard.sleepArchitecture', 'SLEEP ARCHITECTURE')}</span>
                             <span class="metric-icon text-indigo-400">🌙</span>
@@ -3253,7 +3257,7 @@ function escapeHtml(str) {
                     </div>
 
                     <!-- Metric 4: Step Count & Calorie Burn Formula -->
-                    <div class="wearable-metric-card" style="cursor:pointer;" onclick="window.openMetricHistoryModal('steps')" title="Click to view step history">
+                    <div class="wearable-metric-card" role="button" tabindex="0" style="cursor:pointer;" onclick="window.openMetricHistoryModal('steps')" title="Click to view step history">
                         <div class="metric-card-header">
                             <span class="metric-label">${_t('dashboard.stepGoalCalories', 'STEP GOAL &amp; CALORIES')}</span>
                             <span class="metric-icon text-gold">🔥</span>
@@ -3696,6 +3700,10 @@ function escapeHtml(str) {
                     window._universalTrendsChartInstance.destroy();
                 }
                 const series = bridgeState.universalTrends.series;
+                const isLight = document.body.classList.contains('light-theme');
+                const tickCol = isLight ? '#475569' : '#94a3b8';
+                const gridCol = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.06)';
+                const legCol = isLight ? '#0f172a' : '#e2e8f0';
                 window._universalTrendsChartInstance = new Chart(canvas.getContext('2d'), {
                     type: 'bar',
                     data: {
@@ -3712,10 +3720,10 @@ function escapeHtml(str) {
                         responsive: true,
                         maintainAspectRatio: false,
                         scales: {
-                            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
-                            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                            x: { ticks: { color: tickCol }, grid: { color: gridCol } },
+                            y: { ticks: { color: tickCol }, grid: { color: gridCol } },
                         },
-                        plugins: { legend: { labels: { color: '#e2e8f0' } } },
+                        plugins: { legend: { labels: { color: legCol } } },
                     },
                 });
             }, 40);
@@ -3851,9 +3859,18 @@ function escapeHtml(str) {
     };
 
     window.eraseUniversalHealthData = async function() {
-        if (!window.confirm('Permanently delete all Universal Health Bridge records, permissions, and connection history for your account?')) {
-            return;
-        }
+        const msg = 'Permanently delete all Universal Health Bridge records, permissions, and connection history for your account?';
+        const confirmed = typeof window.showConfirmModal === 'function'
+            ? await window.showConfirmModal({
+                title: 'Erase Synced Health Data',
+                message: msg,
+                confirmText: 'Erase Permanently',
+                cancelText: 'Keep Data',
+                danger: true
+            })
+            : window.confirm(msg);
+        if (!confirmed) return;
+
         const res = await fetch('/api/health/data?confirm_erase=true', {
             method: 'DELETE',
             credentials: 'same-origin',
@@ -3865,6 +3882,28 @@ function escapeHtml(str) {
             window.showToast?.('Health data erasure failed.', 'error', 3000);
         }
     };
+
+    window.stopWearableHub = function() {
+        if (companionPollInterval) { clearInterval(companionPollInterval); companionPollInterval = null; }
+        stopProximityPolling();
+        stopLiveRefresh();
+        if (_countdownInterval) { clearInterval(_countdownInterval); _countdownInterval = null; }
+        if (_liveSecondsAgoInterval) { clearInterval(_liveSecondsAgoInterval); _liveSecondsAgoInterval = null; }
+        if (_historyChartInstance) { try { _historyChartInstance.destroy(); } catch(_) {} _historyChartInstance = null; }
+        if (window._universalTrendsChartInstance) {
+            try { window._universalTrendsChartInstance.destroy(); } catch(_) {}
+            window._universalTrendsChartInstance = null;
+        }
+    };
+
+    try {
+        Object.defineProperty(window, 'wearableState', {
+            get: () => wearableState,
+            configurable: true
+        });
+    } catch (_) {
+        window.wearableState = wearableState;
+    }
 
     window.wearableEngine = {
         getState: () => ({ ...wearableState }),

@@ -100,7 +100,8 @@ function jsonResponse(statusCode, payload) {
 async function proxyToFastAPI(backendBase, event) {
   const base = backendBase.replace(/\/+$/, "");
   const query = event.rawQuery ? `?${event.rawQuery}` : "";
-  const url = `${base}${event.path}${query}`;
+  const upstreamPath = (event.path || "").replace(/^\/\.netlify\/functions\/automation-api/, "/api/v1/automation");
+  const url = `${base}${upstreamPath}${query}`;
   const fwdHeaders = { "Content-Type": event.headers?.["content-type"] || "application/json" };
   if (event.headers?.authorization) fwdHeaders["Authorization"] = event.headers.authorization;
   if (event.headers?.cookie) fwdHeaders["Cookie"] = event.headers.cookie;

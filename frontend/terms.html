@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#05070a">
 
     <!-- Canonical & Favicon -->
-    <link rel="canonical" href="http://localhost:8000/terms">
+    <link rel="canonical" href="https://luminixi.netlify.app/terms">
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <link rel="alternate icon" href="/favicon.ico">
 
@@ -33,7 +33,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,600;1,700&family=Fragment+Mono&family=Instrument+Serif:ital@1&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css?v=4.3">
+    <link rel="stylesheet" href="/static/styles.css?v=6.4">
 
     <style>
         .legal-page-wrapper {
@@ -184,6 +184,9 @@
             justify-content: space-between;
             margin-bottom: 32px;
         }
+        .font-mono { font-family: var(--font-mono); }
+        .text-xs { font-size: 0.75rem; }
+        body.light-theme .warning-highlight-box { background: rgba(214, 32, 25, 0.06); }
     </style>
 </head>
 <body class="editorial-body">
@@ -214,6 +217,7 @@
             </div>
         </header>
 
+        <main id="terms-content">
         <div class="warning-highlight-box">
             <h3>⚠️ NON-MEDICAL ADVICE COVENANT</h3>
             <p>
@@ -232,6 +236,7 @@
                 If you do not agree with any provision herein, you must immediately terminate access and discontinue use of the platform.
             </p>
         </section>
+        </main>
 
         <section class="legal-card">
             <h2><span class="section-num">02</span> User Eligibility & Account Security</h2>
@@ -268,6 +273,7 @@
                 The Luminix brand, trademarks, and design tokens may not be copied or repurposed without explicit attribution and written authorization.
             </p>
         </section>
+        </main>
 
         <section class="legal-card">
             <h2><span class="section-num">05</span> Wearable Hardware & Telemetry Fidelity</h2>
@@ -302,6 +308,7 @@
                 These terms are governed by and construed in accordance with the laws of India, without regard to conflict of law principles.
             </p>
         </section>
+        </main>
 
         <footer style="text-align:center; padding-top:20px; border-top:1px solid var(--border-subtle); font-family:var(--font-mono); font-size:11px; color:var(--text-dim);">
             <div>© 2026 LUMINIX — KYOTO EDITORIAL ENGINEERING • ARCHITECT: LUNO (@LUNO895)</div>
@@ -316,5 +323,11 @@
             </div>
         </footer>
     </div>
+    <script>
+        if (localStorage.getItem('luminix_theme') === 'light') {
+            document.documentElement.classList.add('light-theme');
+            document.body.classList.add('light-theme');
+        }
+    </script>
 </body>
 </html>

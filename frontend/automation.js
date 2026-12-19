@@ -90,26 +90,43 @@
     return `${(bytes / 1048576).toFixed(2)} MB`;
   }
 
+  function getActiveUserId() {
+    try {
+      const u = window.luminixAuth?.getUser?.();
+      if (u && u.id) return String(u.id);
+    } catch (_) {}
+    return "default";
+  }
+
+  function showAutoFeedback(msg, isErr = false) {
+    const banner = document.getElementById("auto-feedback-banner");
+    if (banner) {
+      banner.textContent = msg;
+      banner.className = `mt-2 text-xs font-mono ${isErr ? "text-red-400" : "text-emerald-400"}`;
+    }
+    if (isErr) window.showError?.(msg);
+    else window.showSuccess?.(msg);
+  }
+
   function ensureContainer() {
     let el = document.getElementById("luminix-automation-panel");
     if (el) return el;
 
     const host =
       document.getElementById("view-connect") ||
-      document.querySelector(".module-view-wrapper") ||
-      document.getElementById("view-dashboard") ||
-      document.querySelector("main");
+      document.getElementById("view-control-center");
     if (!host) return null;
 
     el = document.createElement("section");
     el.id = "luminix-automation-panel";
     el.className =
-      "mt-6 p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)] backdrop-blur-md";
+      "mt-6 p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md";
     el.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 class="text-sm font-mono uppercase tracking-widest text-[var(--vermilion)]">Automation Intelligence &amp; Control</h3>
           <p class="text-xs text-[var(--text-dim)]">Incremental wearable sync, sleep &amp; heart trends, Luna insights, reports &amp; notifications.</p>
+          <p id="auto-feedback-banner" role="status" aria-live="polite" class="mt-1 text-xs font-mono text-[var(--text-dim)]"></p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button id="auto-open-cc-btn" type="button" class="btn-editorial-secondary text-xs py-1.5 px-3">Open Control Center &rarr;</button>
@@ -131,22 +148,43 @@
     });
     document.getElementById("auto-refresh-btn").addEventListener("click", refreshAutomationPanel);
     document.getElementById("auto-eval-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("auto-eval-btn");
+      if (btn) btn.disabled = true;
       try {
-        await apiPost("/api/v1/automation/insights/evaluate?user_id=default&use_ai=true");
+        await apiPost(`/api/v1/automation/insights/evaluate?user_id=${encodeURIComponent(getActiveUserId())}&use_ai=true`);
         await refreshAutomationPanel();
-      } catch (_) {}
+        showAutoFeedback("Evaluated Luna automation insights.");
+      } catch (err) {
+        showAutoFeedback(`Unable to run Luna insights: ${err.message}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
     document.getElementById("auto-report-daily-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("auto-report-daily-btn");
+      if (btn) btn.disabled = true;
       try {
-        await apiPost("/api/v1/automation/reports/generate", { user_id: "default", report_type: "daily" });
+        await apiPost("/api/v1/automation/reports/generate", { user_id: getActiveUserId(), report_type: "daily" });
         await refreshAutomationPanel();
-      } catch (_) {}
+        showAutoFeedback("Generated daily automation report.");
+      } catch (err) {
+        showAutoFeedback(`Daily report failed: ${err.message}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
     document.getElementById("auto-report-weekly-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("auto-report-weekly-btn");
+      if (btn) btn.disabled = true;
       try {
-        await apiPost("/api/v1/automation/reports/generate", { user_id: "default", report_type: "weekly" });
+        await apiPost("/api/v1/automation/reports/generate", { user_id: getActiveUserId(), report_type: "weekly" });
         await refreshAutomationPanel();
-      } catch (_) {}
+        showAutoFeedback("Generated weekly automation report.");
+      } catch (err) {
+        showAutoFeedback(`Weekly report failed: ${err.message}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
     return el;
@@ -155,13 +193,14 @@
   async function refreshAutomationPanel() {
     const panel = ensureContainer();
     if (!panel) return;
+    const uid = encodeURIComponent(getActiveUserId());
 
     try {
       const [status, insights, notifs, goals] = await Promise.all([
-        apiGet("/api/v1/automation/status?user_id=default"),
-        apiGet("/api/v1/automation/insights?user_id=default&limit=6"),
-        apiGet("/api/v1/automation/notifications?user_id=default&limit=6"),
-        apiGet("/api/v1/automation/goals?user_id=default"),
+        apiGet(`/api/v1/automation/status?user_id=${uid}`),
+        apiGet(`/api/v1/automation/insights?user_id=${uid}&limit=6`),
+        apiGet(`/api/v1/automation/notifications?user_id=${uid}&limit=6`),
+        apiGet(`/api/v1/automation/goals?user_id=${uid}`),
       ]);
 
       const grid = document.getElementById("auto-status-grid");
@@ -249,7 +288,7 @@
 
     container.innerHTML = `
       <section id="view-control-center" class="space-y-6 max-w-6xl mx-auto pb-12">
-        <div class="p-6 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.85)] backdrop-blur-md">
+        <div class="p-6 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] backdrop-blur-md">
           <div class="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div class="text-[11px] font-mono uppercase tracking-[0.22em] text-[var(--vermilion)]">INTERNAL TELEMETRY // ISOLATED SCOPE</div>
@@ -262,20 +301,22 @@
               <button id="cc-backup-btn" type="button" class="btn-editorial-secondary text-xs py-1.5 px-3 hidden">Verify Backup</button>
             </div>
           </div>
-          <div id="cc-scope-banner" class="mt-4 text-xs font-mono"></div>
+          <div id="cc-scope-banner" role="status" aria-live="polite" class="mt-4 text-xs font-mono">
+            <div class="lum-skeleton h-9 w-full"></div>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5" id="cc-sections-grid">
-          <div id="cc-sec-providers" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-          <div id="cc-sec-jobs" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-          <div id="cc-sec-transfer" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-          <div id="cc-sec-ai" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-          <div id="cc-sec-notifications" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-          <div id="cc-sec-database" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
+          <div id="cc-sec-providers" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+          <div id="cc-sec-jobs" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+          <div id="cc-sec-transfer" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+          <div id="cc-sec-ai" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+          <div id="cc-sec-notifications" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+          <div id="cc-sec-database" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
         </div>
 
-        <div id="cc-sec-history" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
-        <div id="cc-sec-creator-admin" class="hidden p-5 rounded-xl border border-[var(--border-subtle)] bg-[rgba(10,12,18,0.75)]"></div>
+        <div id="cc-sec-history" class="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
+        <div id="cc-sec-creator-admin" class="hidden p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]"></div>
       </section>
     `;
 
@@ -290,10 +331,10 @@
         isAdmin = data.scope === "admin";
       } catch (_err) {
         try {
-          data = await apiGet("/api/v1/automation/status?user_id=default");
+          data = await apiGet(`/api/v1/automation/status?user_id=${encodeURIComponent(getActiveUserId())}`);
           isAdmin = false;
         } catch (err2) {
-          scopeBanner.innerHTML = `<div class="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300">Unable to load Control Center metrics (${escapeHtml(err2.message)}). Sign in first.</div>`;
+          scopeBanner.innerHTML = `<div class="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-400">Unable to load Control Center metrics (${escapeHtml(err2.message)}). Sign in first.</div>`;
           return;
         }
       }
@@ -393,9 +434,12 @@
 
       document.getElementById("cc-run-ai-btn")?.addEventListener("click", async () => {
         try {
-          await apiPost("/api/v1/automation/insights/evaluate?user_id=default&use_ai=true");
+          await apiPost(`/api/v1/automation/insights/evaluate?user_id=${encodeURIComponent(getActiveUserId())}&use_ai=true`);
           await loadControlCenterData();
-        } catch (_) {}
+          window.showSuccess?.("Automation AI evaluation complete.");
+        } catch (err) {
+          window.showError?.(`Insight evaluation failed: ${err.message}`);
+        }
       });
 
       // 5. NOTIFICATIONS
@@ -505,13 +549,19 @@
       try {
         await apiPost("/api/v1/automation/admin/jobs/run-maintenance");
         await loadControlCenterData();
-      } catch (_) {}
+        window.showSuccess?.("Maintenance cycle executed.");
+      } catch (err) {
+        window.showError?.(`Maintenance run failed: ${err.message}`);
+      }
     });
     document.getElementById("cc-backup-btn")?.addEventListener("click", async () => {
       try {
         await apiPost("/api/v1/automation/admin/database/backup");
         await loadControlCenterData();
-      } catch (_) {}
+        window.showSuccess?.("SQLite database backup verified.");
+      } catch (err) {
+        window.showError?.(`Backup check failed: ${err.message}`);
+      }
     });
 
     await loadControlCenterData();
@@ -531,6 +581,9 @@
   };
 
   document.addEventListener("DOMContentLoaded", () => {
-    setTimeout(refreshAutomationPanel, 800);
+    // Only auto-mount inside Connect view; nav() triggers refresh when visiting 'connect'.
+    if (document.getElementById("view-connect")) {
+      setTimeout(refreshAutomationPanel, 300);
+    }
   });
 })();

@@ -54,7 +54,7 @@
       "@graph": [
         {
           "@type": "SoftwareApplication",
-          "@id": "http://localhost:8000/#software",
+          "@id": "https://luminixi.netlify.app/#software",
           "name": "Luminix",
           "applicationCategory": "HealthApplication",
           "operatingSystem": "Web, iOS, Android, macOS, Windows",
@@ -75,7 +75,7 @@
         },
         {
           "@type": "Person",
-          "@id": "http://localhost:8000/#creator",
+          "@id": "https://luminixi.netlify.app/#creator",
           "name": "Luno",
           "alternateName": "LUNO895",
           "url": "https://github.com/LUNO895",
@@ -87,10 +87,10 @@
         },
         {
           "@type": "HealthAndBeautyBusiness",
-          "@id": "http://localhost:8000/#sanctuary",
+          "@id": "https://luminixi.netlify.app/#sanctuary",
           "name": "Luminix Biomechanical Sanctuary",
           "description": "Kinetic biomechanics and real-time computer vision wellness sanctuary.",
-          "url": "http://localhost:8000/",
+          "url": "https://luminixi.netlify.app/",
           "address": {
             "@type": "PostalAddress",
             "addressLocality": "Hyderabad",
@@ -101,46 +101,46 @@
         },
         {
           "@type": "WebSite",
-          "@id": "http://localhost:8000/#website",
-          "url": "http://localhost:8000/",
+          "@id": "https://luminixi.netlify.app/#website",
+          "url": "https://luminixi.netlify.app/",
           "name": "Luminix Health Intelligence",
           "publisher": {
-            "@id": "http://localhost:8000/#creator"
+            "@id": "https://luminixi.netlify.app/#creator"
           }
         },
         {
           "@type": "BreadcrumbList",
-          "@id": "http://localhost:8000/#breadcrumbs",
+          "@id": "https://luminixi.netlify.app/#breadcrumbs",
           "itemListElement": [
             {
               "@type": "ListItem",
               "position": 1,
               "name": "Sanctuary",
-              "item": "http://localhost:8000/"
+              "item": "https://luminixi.netlify.app/"
             },
             {
               "@type": "ListItem",
               "position": 2,
               "name": "60 FPS Live Pose Engine",
-              "item": "http://localhost:8000/#live-pose"
+              "item": "https://luminixi.netlify.app/#live-pose"
             },
             {
               "@type": "ListItem",
               "position": 3,
               "name": "Adaptive Gym Engine",
-              "item": "http://localhost:8000/#gym"
+              "item": "https://luminixi.netlify.app/#gym"
             },
             {
               "@type": "ListItem",
               "position": 4,
               "name": "17 Sacred Yoga Asanas",
-              "item": "http://localhost:8000/#yoga"
+              "item": "https://luminixi.netlify.app/#yoga"
             }
           ]
         },
         {
           "@type": "FAQPage",
-          "@id": "http://localhost:8000/#faq",
+          "@id": "https://luminixi.netlify.app/#faq",
           "mainEntity": [
             {
               "@type": "Question",
@@ -197,7 +197,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,600;1,700&family=Fragment+Mono&family=Instrument+Serif:ital@1&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="/static/styles.css?v=6.3">
+    <link rel="stylesheet" href="/static/styles.css?v=6.4">
     <link rel="manifest" href="/manifest.json">
 
     <!-- Tailwind for utility layout support -->
@@ -266,7 +266,7 @@
     <aside id="announcement-banner" class="announcement-banner" role="complementary" aria-label="System Announcement">
         <div class="banner-inner">
             <span class="banner-pulse"></span>
-            <span class="banner-text"><strong data-i18n="common.bannerRelease">KYOTO SPRING RELEASE</strong> <span data-i18n="common.bannerDetails">— 60 FPS Camera Biomechanics & Adaptive Discrete State Counter v4.2 Active.</span></span>
+            <span class="banner-text"><strong data-i18n="common.bannerRelease">KYOTO SPRING RELEASE</strong> <span data-i18n="common.bannerDetails">— 60 FPS Camera Biomechanics & Adaptive Discrete State Counter v4.3 Active.</span></span>
             <button type="button" onclick="nav('live-pose')" class="banner-cta" data-i18n="dashboard.launchVision">LAUNCH VISION →</button>
             <button type="button" class="banner-dismiss" onclick="window.dismissBanner()" aria-label="Dismiss announcement">&times;</button>
         </div>
@@ -300,8 +300,8 @@
                         <li><button class="nav-btn" onclick="nav('food-tracker')" data-view="food-tracker" data-i18n="nav.food">FOOD</button></li>
                         <li><button class="nav-btn" onclick="nav('luna')" data-view="luna" data-i18n="nav.lunaExport">LUNA & EXPORT</button></li>
                         <li><button class="nav-btn" onclick="nav('connect')" data-view="connect" data-i18n="nav.connect">CONNECT</button></li>
-                        <li><button class="nav-btn" onclick="nav('control-center')" data-view="control-center">CONTROL</button></li>
-                        <li><button class="nav-btn" onclick="nav('support-creator')" data-view="support-creator">DONATE</button></li>
+                        <li><button class="nav-btn" onclick="nav('control-center')" data-view="control-center" data-i18n="nav.controlCenter">CONTROL</button></li>
+                        <li><button class="nav-btn" onclick="nav('support-creator')" data-view="support-creator" data-i18n="nav.donate">DONATE</button></li>
                         <li><button class="nav-btn" onclick="openCreatorModal('story')" data-view="about" data-i18n="nav.about">ABOUT</button></li>
                     </ul>
 
@@ -374,9 +374,9 @@
                     <li><button onclick="nav('food-tracker'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="food-tracker"><span class="d-num">05</span><span class="d-txt" data-i18n="nav.foodHydration">Food & Hydration Tracking</span></button></li>
                     <li><button onclick="nav('luna'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="luna"><span class="d-num">06</span><span class="d-txt" data-i18n="nav.lunaAIClinical">Luna AI & Clinical Studio</span></button></li>
                     <li><button onclick="nav('connect'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="connect"><span class="d-num">07</span><span class="d-txt" data-i18n="nav.connectWearables">Connect with Lumi (Wearables)</span></button></li>
-                    <li><button onclick="nav('control-center'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="control-center"><span class="d-num">08</span><span class="d-txt">Automation Control Center</span></button></li>
-                    <li><button onclick="nav('support-creator'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="support-creator"><span class="d-num">09</span><span class="d-txt">Donate to Creator</span></button></li>
-                    <li><button onclick="nav('support-history'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="support-history"><span class="d-num">10</span><span class="d-txt">Donation History</span></button></li>
+                    <li><button onclick="nav('control-center'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="control-center"><span class="d-num">08</span><span class="d-txt" data-i18n="nav.controlCenter">Automation Control Center</span></button></li>
+                    <li><button onclick="nav('support-creator'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="support-creator"><span class="d-num">09</span><span class="d-txt" data-i18n="nav.donate">Donate to Creator</span></button></li>
+                    <li><button onclick="nav('support-history'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="support-history"><span class="d-num">10</span><span class="d-txt" data-i18n="nav.supportHistory">Donation History</span></button></li>
                     <li><button onclick="openCreatorModal('story'); window.closeMobileMenu();" class="drawer-nav-btn" data-mob-drawer="about"><span class="d-num">11</span><span class="d-txt" data-i18n="nav.aboutVision">About Luminix & Vision</span></button></li>
                 </ul>
 
@@ -400,7 +400,7 @@
                 </div>
 
                 <div class="drawer-footer">
-                    <span class="font-mono text-xs text-bone-dim">KYOTO EDITORIAL BIOMECHANICS v4.2</span>
+                    <span class="font-mono text-xs text-bone-dim">KYOTO EDITORIAL BIOMECHANICS v4.3</span>
                 </div>
             </div>
         </aside>
@@ -463,25 +463,25 @@
             <span class="contact-label" data-i18n="common.contact">CONTACT</span>
         </button>
 
-        <div id="floating-contact-modal" class="floating-contact-modal hidden" aria-hidden="true">
+        <div id="floating-contact-modal" class="floating-contact-modal hidden" role="dialog" aria-modal="true" aria-labelledby="contact-modal-heading" aria-hidden="true">
             <div class="contact-modal-header">
                 <div>
                     <div class="contact-modal-tag font-mono" data-i18n="notifications.contactTag">ENCRYPTED TRANSMISSION</div>
-                    <div class="contact-modal-title" data-i18n="notifications.contactTitle">Contact Architect & Support</div>
+                    <div id="contact-modal-heading" class="contact-modal-title" data-i18n="notifications.contactTitle">Contact Architect & Support</div>
                 </div>
                 <button type="button" class="contact-modal-close" onclick="window.closeContactModal()" aria-label="Close dialog">&times;</button>
             </div>
             <form id="floating-contact-form" onsubmit="window.handleFloatingContactSubmit(event)" class="contact-modal-form">
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="notifications.nameCallsign">NAME / CALLSIGN</label>
+                    <label for="contact-name" class="form-label-editorial text-[10px]" data-i18n="notifications.nameCallsign">NAME / CALLSIGN</label>
                     <input type="text" id="contact-name" required placeholder="Dr. Sarah Chen" class="form-input-editorial">
                 </div>
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="notifications.emailAddress">EMAIL ADDRESS</label>
+                    <label for="contact-email" class="form-label-editorial text-[10px]" data-i18n="notifications.emailAddress">EMAIL ADDRESS</label>
                     <input type="email" id="contact-email" required placeholder="sarah@institution.org" class="form-input-editorial">
                 </div>
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="notifications.inquiryType">INQUIRY TYPE</label>
+                    <label for="contact-type" class="form-label-editorial text-[10px]" data-i18n="notifications.inquiryType">INQUIRY TYPE</label>
                     <select id="contact-type" class="form-input-editorial">
                         <option value="clinical" data-i18n="notifications.clinicalIntegration">Clinical Integration & Biomechanics</option>
                         <option value="vision" data-i18n="notifications.computerVision">Computer Vision & Latency</option>
@@ -491,7 +491,7 @@
                     </select>
                 </div>
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="notifications.message">MESSAGE</label>
+                    <label for="contact-message" class="form-label-editorial text-[10px]" data-i18n="notifications.message">MESSAGE</label>
                     <textarea id="contact-message" required rows="3" data-i18n="[placeholder]notifications.messagePlaceholder" placeholder="Specify your inquiry, telemetry feedback, or institutional request..." class="form-input-editorial"></textarea>
                 </div>
                 <button type="submit" id="contact-modal-submit-btn" class="btn-editorial-primary w-full" data-i18n="common.transmit">
@@ -585,14 +585,14 @@
             <form id="biometric-onboarding-form" onsubmit="window.handleBiometricOnboardingSubmit(event)" class="space-y-3.5">
                 <!-- Custom Profile Picture / Avatar Upload with Live Preview -->
                 <div class="avatar-upload-container p-3 rounded-lg bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] flex items-center gap-4">
-                    <div class="relative group cursor-pointer" onclick="document.getElementById('onboarding-avatar-file').click()" title="Click to upload custom profile picture">
+                    <button type="button" class="relative group cursor-pointer bg-transparent border-0 p-0" onclick="document.getElementById('onboarding-avatar-file').click()" title="Click to upload custom profile picture" aria-label="Upload custom profile picture">
                         <img id="onboarding-avatar-preview" src="" alt="User Custom Biometric Profile Picture Preview" class="hidden w-16 h-16 rounded-full object-cover border-2 border-[var(--vermilion)] shadow-[0_0_12px_rgba(224,35,28,0.3)]">
                         <div id="onboarding-avatar-placeholder" class="w-16 h-16 rounded-full bg-[rgba(255,255,255,0.06)] border border-dashed border-[var(--border-medium)] flex flex-col items-center justify-center text-xs text-[var(--bone-dim)] transition group-hover:border-[var(--vermilion)]">
-                            <span class="text-base">📷</span>
+                            <span class="text-base" aria-hidden="true">📷</span>
                             <span class="text-[8px] font-mono mt-0.5 font-bold">PHOTO</span>
                         </div>
-                        <span class="avatar-edit-badge">+</span>
-                    </div>
+                        <span class="avatar-edit-badge" aria-hidden="true">+</span>
+                    </button>
                     <div class="flex-1">
                         <div class="font-display font-semibold text-xs text-[var(--bone)]" data-i18n="settings.customProfilePicture">Custom Profile Picture</div>
                         <div class="font-mono text-[10px] text-[var(--text-dim)] mt-0.5" data-i18n="settings.storedSecurely">Stored securely in Firebase Storage Vault.</div>
@@ -605,18 +605,18 @@
 
                 <!-- Full Name -->
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="settings.fullName">FULL NAME / CODENAME</label>
+                    <label for="onboarding-name" class="form-label-editorial text-[10px]" data-i18n="settings.fullName">FULL NAME / CODENAME</label>
                     <input type="text" id="onboarding-name" required placeholder="E.g., Toji Zenin" class="form-input-editorial" autocomplete="name">
                 </div>
 
                 <!-- Age & Weight (Kg) -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]" data-i18n="settings.age">AGE (YEARS)</label>
+                        <label for="onboarding-age" class="form-label-editorial text-[10px]" data-i18n="settings.age">AGE (YEARS)</label>
                         <input type="number" id="onboarding-age" required min="12" max="110" placeholder="26" class="form-input-editorial">
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]" data-i18n="settings.bodyWeight">BODY WEIGHT (KG)</label>
+                        <label for="onboarding-weight" class="form-label-editorial text-[10px]" data-i18n="settings.bodyWeight">BODY WEIGHT (KG)</label>
                         <input type="number" id="onboarding-weight" required min="30" max="250" step="0.1" placeholder="75" class="form-input-editorial">
                     </div>
                 </div>
@@ -624,11 +624,11 @@
                 <!-- Height & Gender -->
                 <div class="grid grid-cols-2 gap-3">
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]" data-i18n="settings.heightCm">HEIGHT (CM)</label>
+                        <label for="onboarding-height" class="form-label-editorial text-[10px]" data-i18n="settings.heightCm">HEIGHT (CM)</label>
                         <input type="number" id="onboarding-height" min="100" max="240" placeholder="180" class="form-input-editorial">
                     </div>
                     <div class="form-group-editorial">
-                        <label class="form-label-editorial text-[10px]" data-i18n="settings.gender">GENDER</label>
+                        <label for="onboarding-gender" class="form-label-editorial text-[10px]" data-i18n="settings.gender">GENDER</label>
                         <select id="onboarding-gender" class="form-input-editorial">
                             <option value="unspecified" data-i18n="settings.selectGender">Select Gender</option>
                             <option value="male" data-i18n="gym.male">Male</option>
@@ -640,7 +640,7 @@
 
                 <!-- Primary Health / Fitness Goal -->
                 <div class="form-group-editorial">
-                    <label class="form-label-editorial text-[10px]" data-i18n="settings.primaryGoal">PRIMARY BIOMECHANICAL GOAL</label>
+                    <label for="onboarding-goal" class="form-label-editorial text-[10px]" data-i18n="settings.primaryGoal">PRIMARY BIOMECHANICAL GOAL</label>
                     <select id="onboarding-goal" class="form-input-editorial">
                         <option value="lean_mass" data-i18n="settings.hypertrophy">Hypertrophy & Lean Muscle Mass</option>
                         <option value="fat_loss" data-i18n="settings.fatLoss">Aggressive Caloric Deficit & Fat Loss</option>
@@ -738,7 +738,7 @@
             </div>
 
             <div class="share-link-input-wrap mt-3">
-                <input type="text" id="share-url-input" value="http://localhost:8000/" readonly class="share-link-input" aria-label="Sanctuary share link">
+                <input type="text" id="share-url-input" value="https://luminixi.netlify.app/" readonly class="share-link-input" aria-label="Sanctuary share link">
                 <button type="button" id="copy-share-btn" class="btn-editorial-primary text-xs py-1.5 px-3" onclick="window.copyShareLink()" data-i18n="common.copyLink">
                     COPY LINK
                 </button>
@@ -782,21 +782,21 @@
                         <div class="text-xs font-bold text-[var(--bone)]" data-i18n="notifications.essentialAuth">Essential Authentication (JWT)</div>
                         <div class="text-[10px] text-[var(--text-dim)] font-mono" data-i18n="notifications.essentialAuthDesc">Required for login sessions &amp; cryptographic token security.</div>
                     </div>
-                    <input type="checkbox" checked disabled class="accent-[var(--vermilion)]">
+                    <input type="checkbox" checked disabled aria-label="Essential Authentication (JWT) required" class="accent-[var(--vermilion)]">
                 </div>
                 <div class="p-3 rounded bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] flex items-center justify-between">
                     <div>
                         <div class="text-xs font-bold text-[var(--bone)]" data-i18n="notifications.clientTelemetry">Client Telemetry &amp; Frame Analytics</div>
                         <div class="text-[10px] text-[var(--text-dim)] font-mono" data-i18n="notifications.clientTelemetryDesc">Measures 60 FPS performance, MediaPipe load times, and error telemetry.</div>
                     </div>
-                    <input type="checkbox" id="cookie-pref-analytics" checked class="accent-[var(--vermilion)]">
+                    <input type="checkbox" id="cookie-pref-analytics" checked aria-label="Client Telemetry and Frame Analytics" class="accent-[var(--vermilion)]">
                 </div>
                 <div class="p-3 rounded bg-[rgba(255,255,255,0.02)] border border-[var(--border-subtle)] flex items-center justify-between">
                     <div>
                         <div class="text-xs font-bold text-[var(--bone)]" data-i18n="notifications.localCaching">Local Unit &amp; Theme Caching</div>
                         <div class="text-[10px] text-[var(--text-dim)] font-mono" data-i18n="notifications.localCachingDesc">Persists dark/white mode and metric unit selections locally.</div>
                     </div>
-                    <input type="checkbox" id="cookie-pref-functional" checked class="accent-[var(--vermilion)]">
+                    <input type="checkbox" id="cookie-pref-functional" checked aria-label="Local Unit and Theme Caching" class="accent-[var(--vermilion)]">
                 </div>
             </div>
 
@@ -830,9 +830,9 @@
     <!-- Scripts -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="/static/kage_scene.js?v=6.0"></script>
-    <script src="/static/transitions.js?v=1.1"></script>
-    <script src="/static/auth.js?v=6.2"></script>
-    <script src="/static/i18n.js?v=6.0"></script>
+    <script src="/static/transitions.js?v=1.2"></script>
+    <script src="/static/auth.js?v=6.3"></script>
+    <script src="/static/i18n.js?v=6.1"></script>
     <script src="/static/app.js?v=6.2"></script>
     <script src="/static/yoga.js?v=6.0"></script>
     <script src="/static/gym.js?v=6.0"></script>

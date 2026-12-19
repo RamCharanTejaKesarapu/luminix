@@ -16,4 +16,4 @@ Disallow: /data/
 Disallow: /output/
 
 # Sitemaps
-Sitemap: http://localhost:8000/sitemap.xml
+Sitemap: https://luminixi.netlify.app/sitemap.xml
